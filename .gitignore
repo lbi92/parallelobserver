@@ -1,0 +1,7 @@
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+# logs written by test runs
+monitor_logs/
+dev/scenarios/out/
