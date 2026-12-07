@@ -1,8 +1,8 @@
-#' Monitor a sampler that starts its own parallel workers (rstan, jagsUI)
+#' Monitor a sampler that starts its own parallel workers (rstan, jagsUI, R2jags)
 #'
 #' Some packages make their own cluster when they run chains in parallel:
 #' `rstan::sampling(..., cores = 4)` / `rstan::stan(...)` and
-#' `jagsUI::jags(..., parallel = TRUE)`. Wrap that call (or a whole block of
+#' `jagsUI::jags(..., parallel = TRUE)`, `R2jags::jags.parallel()`. Wrap that call (or a whole block of
 #' code) in `monitored_run()`; nothing else changes:
 #'
 #' ```r
@@ -33,7 +33,7 @@
 #'   when there are more chains than cores.
 #'
 #' @param expr The code that runs the sampler.
-#' @param engine `"stan"` (rstan) or `"jags"` (jagsUI / rjags); `"nimble"`
+#' @param engine `"stan"` (rstan) or `"jags"` (jagsUI, R2jags, rjags); `"nimble"`
 #'   also works for nimble code run in clusters made by other packages.
 #' @inheritParams monitored_cluster
 #' @return The value of `expr`.

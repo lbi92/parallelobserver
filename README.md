@@ -5,7 +5,7 @@ R worker processes. The progress bars that workers print normally go
 nowhere; this package gives every worker its own log file and shows them in a
 separate window, refreshed every 30 s.
 
-Status: **nimble, rstan and rjags / jagsUI on Windows**. Mac and Linux come
+Status: **nimble, rstan and rjags / jagsUI / R2jags on Windows**. Mac and Linux come
 next.
 
 ## Use
@@ -44,10 +44,10 @@ run_status("monitor_logs/set1")       # print the status in any R session
 `notify` can be any `function(event)`; `event` has `type`, `message`,
 `run_name`, `time` and `log_dir`. It runs in the monitor's own R process.
 
-### rstan and jagsUI (they start their own workers)
+### rstan, jagsUI and R2jags (they start their own workers)
 
-`rstan::sampling(..., cores = 4)` and `jagsUI::jags(..., parallel = TRUE)`
-make their own cluster, so there is no `makeCluster()` to replace. Wrap the
+`rstan::sampling(..., cores = 4)`, `jagsUI::jags(..., parallel = TRUE)` and
+`R2jags::jags.parallel()` make their own cluster, so there is no `makeCluster()` to replace. Wrap the
 call in `monitored_run()` instead; the call itself stays as it is:
 
 ```r
@@ -82,8 +82,10 @@ after the other, and the window counts them all).
   `parallel = FALSE`) are not.
 - rjags used in your own cluster code: `monitored_cluster(engine = "jags")`.
   rstan in your own cluster code: `monitored_cluster(engine = "stan")`.
-- Not tested yet: R2jags (`jags.parallel()`). Not covered: cmdstanr (it runs
-  CmdStan programs, not R workers).
+- R2jags `jags.parallel()`: always runs a burn-in, so `bars_total` = chains
+  x 2. (R2jags itself evaluates `n.iter`, `n.burnin` etc. inside the
+  workers: pass plain numbers, or objects listed in `export_obj_names`.)
+- Not covered: cmdstanr (it runs CmdStan programs, not R workers).
 
 ## What the window shows
 
@@ -111,7 +113,12 @@ the end. Closing it never affects the run.
   written to that worker's log as `[observer] <time> ERROR: ...` lines; the
   results and the errors your code sees are unchanged.
 - The monitor is a plain `Rscript` (`inst/scripts/monitor_main.R`) that only
-  reads files. On Windows it is started through Windows' process service
+  reads files. On Windows it draws each screen with one `cmd` call that
+  prints a prepared file: R's own console output waits on the console for
+  every small piece and took up to 8 s while the run kept the computer
+  busy. Updates come every `refresh` seconds, counted from the start of
+  the previous one. `options(parallelobserver.window = "minimized")` starts
+  the window minimized. On Windows it is started through Windows' process service
   (WMI), because a window started with `start` from R is closed when that R
   session ends.
 - `monitored_run()`: while the code runs, every new worker started with
@@ -142,11 +149,13 @@ Rscript dev/run_unit_tests.R                 # unit tests (no nimble needed)
 Rscript dev/scenarios/scenario.R normal      # tiny nimble model, 3 chains
 Rscript dev/scenarios/engine_scenario.R jags_normal   # jagsUI, 3 chains on 2 cores
 Rscript dev/scenarios/engine_scenario.R stan_normal   # rstan, 2 chains
+Rscript dev/scenarios/engine_scenario.R r2jags_normal # R2jags, 3 chains on 2 workers
 ```
 
 Scenarios: `normal`, `worker_error`, `kill_main`, `close_monitor`,
 `foreach_error`, `stall`; for rstan / jagsUI: `jags_normal`, `jags_error`,
-`jags_kill`, `stan_normal`, `stan_more` (3 chains on 2 cores).
+`jags_kill`, `stan_normal`, `stan_more` (3 chains on 2 cores),
+`r2jags_normal`.
 `Rscript dev/test_stop_markers.R` checks how runs
 end (done / stopped early) with real worker processes;
 `Rscript dev/test_code_version.R` checks the warning when an R session runs
