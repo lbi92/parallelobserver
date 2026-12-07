@@ -1,0 +1,74 @@
+Defining model
+Building model
+Setting data and initial values
+Running calculate on model
+  [Note] Any error reports that follow may simply reflect missing values in model variables.
+Checking model sizes and dimensions
+Compiling
+  [Note] This may take a minute.
+  [Note] Use 'showCompilerOutput = TRUE' to see C++ compilation details.
+===== Monitors =====
+thin = 1: mu
+===== Samplers =====
+conjugate sampler (1)
+  - mu
+Compiling
+  [Note] This may take a minute.
+  [Note] Use 'showCompilerOutput = TRUE' to see C++ compilation details.
+
+### LONG RUN niter=65041 start=10:48:56.877
+running chain 1...
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+### LONG RUN end=10:49:25.233
+### NITER 1
+### END NITER 1
+### NITER 5
+### END NITER 5
+### NITER 10
+### END NITER 10
+### NITER 20
+### END NITER 20
+### NITER 51
+### END NITER 51
+### NITER 52
+### END NITER 52
+### NITER 53
+### END NITER 53
+### NITER 54
+### END NITER 54
+### NITER 55
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+### END NITER 55
+### NITER 56
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+### END NITER 56
+### NITER 100
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+### END NITER 100
+### NITER 1000
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+### END NITER 1000
+### NITER 12345
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+### END NITER 12345
+### CHUNKED
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+### END CHUNKED
+### RUNMCMC 2 CHAINS
+running chain 1...
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+running chain 2...
+|-------------|-------------|-------------|-------------|
+|-------------------------------------------------------|
+### END RUNMCMC 2 CHAINS
+### MCMCprogressBar option: TRUE
