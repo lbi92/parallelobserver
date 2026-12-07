@@ -39,8 +39,9 @@ read_run_info <- function(log_dir) {
   info$monitor_pid    <- num(info$monitor_pid)
   info$refresh        <- as.numeric(info$refresh)
   info$stall_minutes  <- as.numeric(info$stall_minutes)
-  info$bars_per_worker <- if (is.null(info$bars_per_worker) || info$bars_per_worker %in% c("", "NA"))
-    NA_integer_ else as.integer(info$bars_per_worker)
+  count <- function(x) if (is.null(x) || is.na(x) || x %in% c("", "NA")) NA_integer_ else as.integer(x)
+  info$bars_per_worker <- count(info$bars_per_worker)
+  info$bars_total     <- count(info$bars_total)
   info$start_time     <- as.POSIXct(info$start_time, tz = "")
   info
 }
