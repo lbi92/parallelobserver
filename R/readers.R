@@ -125,4 +125,5 @@ observer_events <- function(text) {
 .onLoad <- function(libname, pkgname) {
   register_reader("nimble", read_nimble)
   register_sendData_method()
+  remember_code_version()
 }

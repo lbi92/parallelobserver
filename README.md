@@ -94,4 +94,11 @@ Rscript dev/scenarios/scenario.R normal      # tiny nimble model, 3 chains
 
 Scenarios: `normal`, `worker_error`, `kill_main`, `close_monitor`,
 `foreach_error`, `stall`. `Rscript dev/test_stop_markers.R` checks how runs
-end (done / stopped early) with real worker processes.
+end (done / stopped early) with real worker processes;
+`Rscript dev/test_code_version.R` checks the warning when an R session runs
+an older version of the code than the files on disk.
+
+After changing the code, reload it in an open R session
+(`pkgload::load_all()`) before the next run. Otherwise the session keeps the
+old version; `monitored_cluster()` warns about this and the monitor window
+shows a note.

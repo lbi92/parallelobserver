@@ -31,6 +31,8 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
                               notify_on = c("error", "stopped", "stalled", "done"),
                               open_window = TRUE, ...) {
   get_reader(engine)  # fail early on an unknown engine
+  outdated <- outdated_code_message()
+  if (!is.null(outdated)) warning(outdated, call. = FALSE, immediate. = TRUE)
   if (is.null(run_name)) run_name <- format(Sys.time(), "%Y%m%d_%H%M%S")
   if (is.null(log_dir)) log_dir <- file.path(getwd(), "monitor_logs", run_name)
   dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
@@ -75,6 +77,8 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
     bars_per_worker = bars_per_worker,
     notify_on = paste(notify_on, collapse = " "),
     code_dir = package_code_dir(),
+    # version of the code this session runs (see code_version.R)
+    code_fingerprint = .code_state$fingerprint %||% "",
     monitor_pid = "",
     # development aid: options(parallelobserver.debug = TRUE) makes the
     # monitor write its cycle timings to monitor_timing.log

@@ -157,6 +157,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf) {
     message("Could not load the notify function: ", conditionMessage(e)); NULL })
   notify_on <- strsplit(info$notify_on %||% "", " ")[[1]]
   ascii <- use_ascii()
+  version_note <- code_version_note(info)
   # development aid: run_info field "debug: TRUE" writes cycle timings
   debug_file <- if (identical(info$debug, "TRUE")) file.path(log_dir, "monitor_timing.log") else NULL
   tick <- function(label) if (!is.null(debug_file))
@@ -189,7 +190,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf) {
       }
     }
 
-    txt <- format_status(st, ascii = ascii)
+    txt <- c(format_status(st, ascii = ascii), version_note)
     finished <- st$state != "running"
     footer <- if (finished) "The run has ended. Press Enter to close this window." else
       sprintf("updated %s, next in %s s. Closing this window does not affect the run.",

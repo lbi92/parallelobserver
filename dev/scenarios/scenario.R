@@ -22,7 +22,9 @@ args <- commandArgs(trailingOnly = TRUE)
 if (!exists("case")) case <- if (length(args)) args[1] else "normal"
 if (!exists("out_dir")) out_dir <- if (length(args) > 1) args[2] else file.path("dev", "scenarios", "out")
 if (!exists("n_iter")) n_iter <- if (length(args) > 2) as.numeric(args[3]) else 200000  # per chunk
-if (!"parallelobserver" %in% loadedNamespaces()) pkgload::load_all(".", quiet = TRUE)
+# always (re)load: an R session that loaded the package earlier would
+# otherwise keep running the old code
+pkgload::load_all(".", quiet = TRUE)
 options(parallelobserver.debug = TRUE)   # monitor writes monitor_timing.log
 
 log_dir <- file.path(out_dir, case)
