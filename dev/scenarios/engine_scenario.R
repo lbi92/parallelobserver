@@ -1,4 +1,4 @@
-# Test runs for samplers that start their own workers (rstan, jagsUI).
+# Test runs for samplers that start their own workers (rstan, jagsUI, R2jags).
 #
 #   Rscript dev/scenarios/engine_scenario.R <case> [out_dir] [size]
 #
@@ -7,6 +7,7 @@
 #       jags_kill    - same as jags_normal; the test kills this process
 #       stan_normal  - rstan, 2 chains on 2 cores
 #       stan_more    - rstan, 3 chains on 2 cores (one worker runs 2 chains)
+#       r2jags_normal - R2jags jags.parallel(), 3 chains on 2 workers
 # size: multiplies the number of iterations (default 1)
 #
 # The user code part (between the two lines) is what a normal user would
@@ -39,20 +40,37 @@ N <- 1000
 x <- rnorm(N)
 y <- rbinom(N, 1, plogis(-0.5 + 1.2 * x))
 
-if (startsWith(case, "jags")) {
+model_file <- file.path(tempdir(), "logistic.txt")
+writeLines(c(
+  "model {",
+  "  for (i in 1:N) {",
+  "    logit(p[i]) <- a + b * x[i]",
+  "    y[i] ~ dbern(p[i])",
+  "  }",
+  "  a ~ dnorm(0, 0.01)",
+  "  b ~ dnorm(0, 0.01)",
+  "}"), model_file)
+jdata <- list(y = y, x = x, N = N)
+
+if (case == "r2jags_normal") {
+  ## ---- user code (R2jags) ------------------------------------------------
+  library(R2jags)
+  # R2jags always runs a burn-in: 2 bars per chain (burn-in + sampling).
+  # jags.parallel() evaluates n.iter etc. inside the workers: give values,
+  # not expressions that use other objects.
+  n_iter <- round(24000 * size)
+  n_burnin <- round(4000 * size)
+  out <- monitored_run(
+    jags.parallel(jdata, function() list(a = 0, b = 0), c("a", "b"), model_file,
+                  n.chains = 3, n.iter = n_iter, n.burnin = n_burnin,
+                  n.thin = 5, n.cluster = 2, export_obj_names = c("n_iter", "n_burnin")),
+    engine = "jags", log_dir = log_dir, run_name = case, refresh = 5,
+    stall_minutes = 10, bars_total = 6)
+  ## ---- end of user code ---------------------------------------------------
+  print(out$BUGSoutput$summary[, c("mean", "sd", "Rhat")])
+} else if (startsWith(case, "jags")) {
   ## ---- user code (JAGS) --------------------------------------------------
   library(jagsUI)
-  model_file <- file.path(tempdir(), "logistic.txt")
-  writeLines(c(
-    "model {",
-    "  for (i in 1:N) {",
-    "    logit(p[i]) <- a + b * x[i]",
-    "    y[i] ~ dbern(p[i])",
-    "  }",
-    "  a ~ dnorm(0, 0.01)",
-    "  b ~ dnorm(0, 0.01)",
-    "}"), model_file)
-  jdata <- list(y = y, x = x, N = N)
   inits <- function() list(a = 0, b = 0)
   if (case == "jags_error") {
     # chain 2 gets an initial value for the data: JAGS stops with an error
