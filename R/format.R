@@ -41,15 +41,15 @@ format_status <- function(x, ascii = use_ascii(), bar_width = 24) {
     r <- w[i, ]
     phase <- switch(r$phase,
       starting  = "starting",
-      preparing = "preparing (e.g. compiling)",
+      preparing = if (nzchar(r$note %||% "")) r$note else "preparing (e.g. compiling)",
       sampling  = "sampling",
-      between   = if (!is.na(B) && r$bars_done >= B) "finished" else "bar finished",
+      between   = if ((!is.na(B) && r$bars_done >= B) || x$state == "done") "finished" else "bar finished",
       r$phase)
     if (x$state %in% c("stopped", "error", "interrupted") && r$phase %in% c("sampling", "preparing", "starting")) {
       phase <- "stopped"
     }
     if (isTRUE(r$failed)) phase <- "ERROR (see below)"
-    if (isFALSE(r$alive) && x$state == "running") phase <- "PROCESS GONE"
+    if (isTRUE(r$gone) && x$state == "running") phase <- "PROCESS GONE"
     if (r$stalled && x$state == "running") phase <- paste(phase, "- no progress", fmt_dur(r$since_mark_secs))
     which_bar <- if (!is.na(B)) sprintf("bar %d/%d", max(r$bar, 1L), B) else
       if (r$bar > 1) sprintf("bar %d", r$bar) else ""
@@ -65,7 +65,9 @@ format_status <- function(x, ascii = use_ascii(), bar_width = 24) {
       paste0("~", fmt_dur(x$left_secs), if (x$rough) " (rough)" else "")
   last <- if (is.na(x$last_log_change)) "?" else
     paste(fmt_dur(as.numeric(difftime(x$now, x$last_log_change, units = "secs"))), "ago")
-  progress_note <- if (is.na(B)) "  (progress = current bar)" else ""
+  Tb <- info$bars_total %||% NA
+  progress_note <- if (!is.na(Tb)) sprintf("  (%d of %d bars done)", sum(w$bars_done), Tb) else
+    if (is.na(B)) "  (progress = current bar)" else ""
   foot <- sprintf("overall %.0f%%%s   elapsed %s   left %s   last log change %s",
                   100 * x$overall, progress_note, fmt_dur(elapsed), left, last)
 
@@ -77,6 +79,10 @@ format_status <- function(x, ascii = use_ascii(), bar_width = 24) {
     interrupted = sprintf("STATUS: STOPPED BEFORE THE CHAINS FINISHED (at %.0f%%)", 100 * x$overall),
     stopped = sprintf("STATUS: STOPPED - main R session is gone (at %.0f%%)", 100 * x$overall))
 
+  if (!nrow(w)) {
+    lines <- if (x$state == "running") "waiting for the sampler to start its worker processes ..." else
+      "no worker processes were started"
+  }
   out <- c(head, rule, lines, rule, foot, state_line)
   if (length(x$alerts)) out <- c(out, "", paste("!", x$alerts))
   if (nrow(x$events)) {
