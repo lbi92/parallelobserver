@@ -46,10 +46,16 @@ launch_monitor <- function(log_dir) {
     cmdline <- sprintf('"%s" "%s" "%s"', rscript, normalizePath(script, winslash = "\\"),
                        normalizePath(log_dir, winslash = "\\"))
     q <- function(x) gsub("'", "''", x, fixed = TRUE)
+    # options(parallelobserver.window = "minimized"): start the window
+    # minimized (it still shows up in the task bar)
+    minimized <- identical(getOption("parallelobserver.window"), "minimized")
     ps <- sprintf(paste0(
       "$ProgressPreference = 'SilentlyContinue'; ",
+      if (minimized) paste0("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly ",
+                            "-Property @{ShowWindow=[uint16]7}; ") else "",
       "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create ",
-      "-Arguments @{CommandLine='%s'; CurrentDirectory='%s'}; ",
+      "-Arguments @{CommandLine='%s'; CurrentDirectory='%s'",
+      if (minimized) "; ProcessStartupInformation=$si" else "", "}; ",
       "Write-Output $r.ReturnValue; Write-Output $r.ProcessId"),
       q(cmdline), q(normalizePath(log_dir, winslash = "\\")))
     out <- tryCatch(suppressWarnings(system2("powershell", powershell_encoded(ps),
@@ -95,6 +101,33 @@ clear_screen <- function() {
   } else {
     cat("\033[H\033[2J\033[3J")
   }
+}
+
+# Show the whole screen. On Windows, R writes to the console in many small
+# pieces, and each has to wait for the console program; when the computer
+# is busy with the run, drawing took 1-8 s that way (blank window
+# meanwhile). Instead, write the screen to a file and let one `cmd` call
+# clear the window and print the file (0.05-0.2 s also under load, tested).
+# The file is UTF-16 (with byte order mark): `type` then shows the bar
+# characters correctly whatever the console's code page (a UTF-8 file could
+# have a character cut in two between `type`'s writes).
+draw_screen <- function(lines) {
+  if (.Platform$OS.type == "windows") {
+    ok <- tryCatch({
+      f <- file.path(tempdir(), "parallelobserver_screen.txt")
+      text <- paste0(paste(enc2utf8(lines), collapse = "\r\n"), "\r\n")
+      con <- file(f, open = "wb")
+      writeBin(as.raw(c(0xFF, 0xFE)), con)
+      writeBin(iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]], con)
+      close(con)
+      path <- shortPathName(normalizePath(f, winslash = "\\"))
+      identical(system(paste0('cmd /c "cls & type "', path, '""')), 0L)
+    }, error = function(e) FALSE, warning = function(w) FALSE)
+    if (ok) return(invisible(TRUE))
+  }
+  clear_screen()
+  cat(lines, sep = "\n")
+  invisible(TRUE)
 }
 
 set_window_title <- function(title) {
@@ -165,6 +198,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf) {
   cycle <- 0
   repeat {
     cycle <- cycle + 1
+    cycle_start <- Sys.time()
     tick("start")
     st <- tryCatch(run_status(log_dir, state = state), error = function(e) e)
     tick("status read")
@@ -195,19 +229,24 @@ monitor_loop <- function(log_dir, max_cycles = Inf) {
     footer <- if (finished) "The run has ended. Press Enter to close this window." else
       sprintf("updated %s, next in %s s. Closing this window does not affect the run.",
               format(Sys.time(), "%H:%M:%S"), format(info$refresh))
-    clear_screen()
-    tick("screen cleared")
-    cat(txt, "", footer, sep = "\n")
+    draw_screen(c(txt, "", footer))
     tick("drawn")
     write_quietly(function(f) writeLines(c(txt, "", paste("updated", format(Sys.time()))), f, useBytes = TRUE),
                   file.path(log_dir, "status.txt"))
     write_quietly(function(f) saveRDS(state, f), state_file)
     tick("files written")
     if (finished || cycle >= max_cycles) break
-    Sys.sleep(info$refresh)
+    # keep the rhythm: an update every `refresh` seconds, counted from the
+    # start of this one (reading and drawing can take a few seconds when the
+    # computer is busy). At least half a refresh of rest, so a slow cycle
+    # never makes the monitor run without pause.
+    used <- as.numeric(difftime(Sys.time(), cycle_start, units = "secs"))
+    Sys.sleep(max(info$refresh - used, info$refresh / 2))
   }
   if (finished && interactive_console()) {
+    tick("waiting for Enter")
     try(readLines(file("stdin"), n = 1L), silent = TRUE)
+    tick("Enter pressed")
   }
   invisible(st)
 }
