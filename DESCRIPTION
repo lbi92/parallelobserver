@@ -1,0 +1,15 @@
+Package: parallelobserver
+Title: Live Progress and Watchdog for Parallel MCMC Chains
+Version: 0.0.0.9000
+Authors@R: person("Lukas", "Bierhoff", role = c("aut", "cre"))
+Description: Shows live progress, estimated time left and problems (errors,
+    stopped processes, stalled chains) for MCMC chains that run in parallel
+    worker processes. The only change to user code is replacing
+    parallel::makeCluster() with monitored_cluster(). The monitor runs in its
+    own window and only reads log files, so it never slows down or stops the
+    run.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.0.0)
+Imports: parallel, tools, utils
+Suggests: nimble, testthat
