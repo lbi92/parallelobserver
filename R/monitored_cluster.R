@@ -8,7 +8,10 @@
 #' @param n Number of workers (any number).
 #' @param log_dir Folder for the logs. Default: `monitor_logs/<run_name>` in
 #'   the working directory.
-#' @param engine Which sampler prints the progress: `"nimble"` for now.
+#' @param engine Which sampler prints the progress: `"nimble"`, `"stan"`
+#'   (rstan run inside your own cluster code) or `"jags"` (rjags run inside
+#'   your own cluster code; its progress bar is switched on in the workers).
+#'   For rstan / jagsUI that start their own workers use [monitored_run()].
 #' @param run_name Name shown in the window. Default: date and time.
 #' @param refresh Seconds between monitor updates.
 #' @param stall_minutes Warn when no progress has been seen for this long.
@@ -16,6 +19,12 @@
 #'   print in total (e.g. 3 if every worker runs `mcmc$run()` three times in
 #'   chunks). With it the monitor can show overall progress and time left;
 #'   without it, it shows the current bar.
+#' @param bars_total Optional, instead of `bars_per_worker`: how many
+#'   progress bars the whole run prints, however they are spread over the
+#'   workers. Use it when there are more chains than workers (the chains are
+#'   handed to whichever worker is free). E.g. rstan: the number of chains;
+#'   jagsUI: the number of chains, times 2 if there is a burn-in
+#'   (`n.burnin > 0`); nimble: chains x chunks per chain.
 #' @param notify Optional function called by the monitor when something
 #'   happens (see [notify_popup()]). `NULL` (default) = no notifications.
 #' @param notify_on Which events trigger `notify`.
@@ -26,24 +35,15 @@
 #' @export
 monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = NULL,
                               refresh = 30, stall_minutes = 60,
-                              bars_per_worker = NA,
+                              bars_per_worker = NA, bars_total = NA,
                               notify = NULL,
                               notify_on = c("error", "stopped", "stalled", "done"),
                               open_window = TRUE, ...) {
   get_reader(engine)  # fail early on an unknown engine
-  outdated <- outdated_code_message()
-  if (!is.null(outdated)) warning(outdated, call. = FALSE, immediate. = TRUE)
-  if (is.null(run_name)) run_name <- format(Sys.time(), "%Y%m%d_%H%M%S")
-  if (is.null(log_dir)) log_dir <- file.path(getwd(), "monitor_logs", run_name)
-  dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
-  log_dir <- normalizePath(log_dir, winslash = "/")
-  # a log folder from an earlier run would confuse the monitor
-  old <- list.files(log_dir, pattern = "^(worker_[0-9]+\\.log|done|error|interrupted|run_info\\.dcf|monitor_state\\.rds|status\\.txt|notify\\.rds)$",
-                    full.names = TRUE)
-  if (length(old)) {
-    stop("The log folder already contains files from another run: ", log_dir,
-         "\nUse a new run_name / log_dir, or delete those files first.", call. = FALSE)
-  }
+  check_bar_counts(bars_per_worker, bars_total)
+  warn_if_outdated()
+  if (is.null(run_name)) run_name <- default_run_name()
+  log_dir <- prepare_log_dir(log_dir, run_name)
 
   split <- TRUE  # keep the user's own outfile (if any) working
 
@@ -60,6 +60,12 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
     warning("parallelobserver: could not set up worker logs: ", conditionMessage(e), call. = FALSE)
     integer(0)
   })
+  if (identical(engine, "jags")) {
+    # rjags draws no progress bar in worker processes unless switched on
+    tryCatch(parallel::clusterCall(cl, portable_fun(worker_force_jags_bar)),
+             error = function(e) warning("parallelobserver: could not switch on the JAGS progress bar: ",
+                                         conditionMessage(e), call. = FALSE))
+  }
 
   register_sendData_method()
   for (k in seq_along(cl)) class(cl[[k]]) <- unique(c("observer_node", class(cl[[k]])))
@@ -67,14 +73,55 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   attr(cl, "log_dir") <- log_dir
 
   tab <- process_table(pids = c(Sys.getpid(), pids))
-  info <- list(
+  info <- new_run_info(run_name, engine, log_dir, refresh, stall_minutes, bars_per_worker,
+                       bars_total, notify_on, tab = tab)
+  info$n_workers <- length(cl)
+  info$worker_pids <- pids
+  info$worker_name <- if (length(pids)) process_names(pids[1], tab) else ""
+  start_monitor(info, notify, open_window)
+  message("parallelobserver: ", length(cl), " workers, logs in ", log_dir)
+  cl
+}
+
+# --- shared by monitored_cluster() and monitored_run() ----------------------
+
+warn_if_outdated <- function() {
+  outdated <- outdated_code_message()
+  if (!is.null(outdated)) warning(outdated, call. = FALSE, immediate. = TRUE)
+}
+
+default_run_name <- function() format(Sys.time(), "%Y%m%d_%H%M%S")
+
+# Create the log folder; refuse one that holds files of an earlier run
+# (they would confuse the monitor).
+prepare_log_dir <- function(log_dir, run_name) {
+  if (is.null(log_dir)) log_dir <- file.path(getwd(), "monitor_logs", run_name)
+  dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
+  log_dir <- normalizePath(log_dir, winslash = "/")
+  old <- list.files(log_dir, pattern = paste0(
+    "^(worker_[0-9]+\\.log|done|error|interrupted|run_info\\.dcf|monitor_state\\.rds|",
+    "status\\.txt|notify\\.rds|worker_setup\\.rds|slots)$"),
+    full.names = TRUE)
+  if (length(old)) {
+    stop("The log folder already contains files from another run: ", log_dir,
+         "\nUse a new run_name / log_dir, or delete those files first.", call. = FALSE)
+  }
+  log_dir
+}
+
+# Fields of run_info.dcf that do not depend on how the workers are made.
+new_run_info <- function(run_name, engine, log_dir, refresh, stall_minutes, bars_per_worker,
+                         bars_total, notify_on, tab = process_table(pids = Sys.getpid())) {
+  list(
     run_name = run_name, engine = engine, log_dir = log_dir,
-    n_workers = length(cl), start_time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+    n_workers = NA, start_time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
     main_pid = Sys.getpid(), main_name = process_names(Sys.getpid(), tab),
-    worker_pids = pids,
-    worker_name = if (length(pids)) process_names(pids[1], tab) else "",
+    worker_pids = "", worker_name = "",
+    # TRUE: workers are started later by the sampler package; the monitor
+    # counts their logs (see monitored_run())
+    dynamic_workers = "FALSE",
     refresh = refresh, stall_minutes = stall_minutes,
-    bars_per_worker = bars_per_worker,
+    bars_per_worker = bars_per_worker, bars_total = bars_total,
     notify_on = paste(notify_on, collapse = " "),
     code_dir = package_code_dir(),
     # version of the code this session runs (see code_version.R)
@@ -84,6 +131,11 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
     # monitor write its cycle timings to monitor_timing.log
     debug = if (isTRUE(getOption("parallelobserver.debug"))) "TRUE" else "FALSE"
   )
+}
+
+# Write run_info.dcf (and notify.rds) and open the monitor window.
+start_monitor <- function(info, notify, open_window) {
+  log_dir <- info$log_dir
   write_run_info(log_dir, info)
   if (!is.null(notify)) {
     if (!is.function(notify)) warning("parallelobserver: 'notify' must be a function; ignored.", call. = FALSE)
@@ -99,17 +151,29 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
     })
     if (!is.na(mpid)) { info$monitor_pid <- mpid; write_run_info(log_dir, info) }
   }
-  message("parallelobserver: ", length(cl), " workers, logs in ", log_dir)
-  cl
+  invisible(info)
+}
+
+check_bar_counts <- function(bars_per_worker, bars_total) {
+  ok <- function(x) length(x) == 1 && (is.na(x) || (is.numeric(x) && x >= 1))
+  if (!ok(bars_per_worker) || !ok(bars_total)) {
+    stop("bars_per_worker and bars_total must be NA or a number >= 1", call. = FALSE)
+  }
+  if (!is.na(bars_per_worker) && !is.na(bars_total)) {
+    stop("Give either bars_per_worker or bars_total, not both.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# A copy of a function that can be sent to a worker without this package.
+portable_fun <- function(f) {
+  environment(f) <- globalenv()
+  f
 }
 
 # worker_open_log with an environment the worker can use without this
 # package installed.
-worker_open_log_portable <- function() {
-  f <- worker_open_log
-  environment(f) <- globalenv()
-  f
-}
+worker_open_log_portable <- function() portable_fun(worker_open_log)
 
 #' @export
 stopCluster.observed_cluster <- function(cl = NULL) {
@@ -141,8 +205,14 @@ unfinished_workers <- function(log_dir) {
   st <- run_status(log_dir, check_processes = FALSE)
   w <- st$workers
   B <- st$info$bars_per_worker
+  Tb <- st$info$bars_total %||% NA
   busy <- w$phase == "sampling"
-  if (!is.na(B)) busy <- busy | (w$bar > 0 & w$bars_done < B)
+  if (!is.na(Tb)) {
+    # bars still missing somewhere: every worker that took part counts
+    if (sum(w$bars_done) < Tb) busy <- busy | w$bar > 0
+  } else if (!is.na(B)) {
+    busy <- busy | (w$bar > 0 & w$bars_done < B)
+  }
   w$worker[busy & !w$failed]
 }
 
