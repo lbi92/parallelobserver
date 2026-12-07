@@ -132,7 +132,7 @@ current_events <- function(st) {
           sprintf("Worker %d: %s", e$worker, e$message))
     }
   }
-  dead <- which(isFALSE_vec(st$workers$alive))
+  dead <- which(st$workers$gone)
   if (st$state == "running" && length(dead)) {
     add(paste("worker_gone", paste(dead, collapse = ",")), "stopped",
         sprintf("Worker %s stopped (process gone).", paste(dead, collapse = ", ")))
