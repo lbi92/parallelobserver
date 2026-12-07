@@ -4,12 +4,13 @@ Version: 0.0.0.9000
 Authors@R: person("Lukas", "Bierhoff", role = c("aut", "cre"))
 Description: Shows live progress, estimated time left and problems (errors,
     stopped processes, stalled chains) for MCMC chains that run in parallel
-    worker processes. The only change to user code is replacing
-    parallel::makeCluster() with monitored_cluster(). The monitor runs in its
-    own window and only reads log files, so it never slows down or stops the
-    run.
+    worker processes (nimble, rstan, rjags / jagsUI). The only change to
+    user code is replacing parallel::makeCluster() with monitored_cluster(),
+    or, for packages that start their own workers (rstan, jagsUI), wrapping
+    the sampler call in monitored_run(). The monitor runs in its own window
+    and only reads log files, so it never slows down or stops the run.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.0.0)
 Imports: parallel, tools, utils
-Suggests: nimble, testthat
+Suggests: nimble, rstan, rjags, jagsUI, testthat
