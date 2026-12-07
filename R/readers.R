@@ -9,6 +9,8 @@
 #          "between"   - the latest bar is finished (next chunk/chain may follow)
 #   bars:  data.frame, one row per progress bar seen, in order, with columns
 #          label (e.g. "chain 2" or ""), marks, total, done (TRUE/FALSE)
+#   note:  optional short text shown instead of "preparing" (e.g.
+#          "adapting 40%")
 #
 # New engines: write such a function and call register_reader("name", fun).
 # Nothing else in the package needs to change.
@@ -124,6 +126,8 @@ observer_events <- function(text) {
 
 .onLoad <- function(libname, pkgname) {
   register_reader("nimble", read_nimble)
+  register_reader("stan", read_stan)
+  register_reader("jags", read_jags)
   register_sendData_method()
   remember_code_version()
 }
