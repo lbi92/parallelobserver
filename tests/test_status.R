@@ -132,6 +132,52 @@ put(d, 1, paste0(ruler, "\n|", strrep("-", 7)))
 s <- run_status(d, now = at(1), check_processes = FALSE)
 stopifnot(s$workers$marks == 7)
 
+## workers started by a sampler package (monitored_run): counted from the
+## logs, process ids read from the first log line; bars_total = 3 chains
+## on 2 workers (worker 2 gets the third chain)
+d <- file.path(tempdir(), paste0("po_test_", paste(sample(letters, 8), collapse = "")))
+dir.create(d)
+write_run_info(d, list(run_name = "dyn", engine = "stan", log_dir = d, n_workers = NA,
+                       start_time = "2026-12-07 10:00:00", main_pid = 1, main_name = "",
+                       worker_pids = "", worker_name = "", dynamic_workers = "TRUE",
+                       refresh = 30, stall_minutes = 60, bars_per_worker = NA,
+                       bars_total = 3, notify_on = "", code_dir = "", monitor_pid = ""))
+s <- run_status(d, now = at(0), check_processes = FALSE)
+stopifnot(nrow(s$workers) == 0, s$overall == 0, is.na(s$left_secs))
+stopifnot(any(grepl("waiting for the sampler", format_status(s, ascii = TRUE))))
+it <- function(ch, i, n = 1000) sprintf("Chain %d: Iteration: %d / %d [%3.0f%%]  (Warmup)\n", ch, i, n, 100 * i / n)
+head_line <- function(k, pid) sprintf("[observer] 2026-12-07 10:00:00 worker %d pid %d log started\n", k, pid)
+put(d, 1, paste0(head_line(1, 4242), "SAMPLING FOR MODEL 'm' NOW (CHAIN 1).\n", it(1, 1)))
+put(d, 2, paste0(head_line(2, 4343), "SAMPLING FOR MODEL 'm' NOW (CHAIN 2).\n", it(2, 1)))
+s <- run_status(d, state = s$memory, now = at(1), check_processes = FALSE)
+stopifnot(nrow(s$workers) == 2, s$memory$workers[[1]]$pid == 4242,
+          s$memory$workers[[2]]$pid == 4343, all(s$workers$label == c("chain 1", "chain 2")))
+# 10 min later both at 500 / 1000 (1 iteration counted as 0 marks of 1000)
+put(d, 1, paste0(head_line(1, 4242), "SAMPLING FOR MODEL 'm' NOW (CHAIN 1).\n", it(1, 1), it(1, 500)))
+put(d, 2, paste0(head_line(2, 4343), "SAMPLING FOR MODEL 'm' NOW (CHAIN 2).\n", it(2, 1), it(2, 500)))
+s <- run_status(d, state = s$memory, now = at(11), check_processes = FALSE)
+# overall: 2 half chains of 3 chains; left: ~10 min for the running ones,
+# plus the third chain (~20 min) on one of the 2 workers
+stopifnot(abs(s$overall - 1 / 3) < 0.01, abs(s$left_secs - 30 * 60) < 30)
+stopifnot(any(grepl("0 of 3 bars done", format_status(s, ascii = TRUE))))
+# worker 2 finished chain 2 and started chain 3; worker 1 finished chain 1
+done_chain <- function(ch) paste0(it(ch, 1000), sprintf("Chain %d:   20 seconds (Total)\n", ch))
+put(d, 1, paste0(head_line(1, 4242), "SAMPLING FOR MODEL 'm' NOW (CHAIN 1).\n", it(1, 1), done_chain(1)))
+put(d, 2, paste0(head_line(2, 4343), "SAMPLING FOR MODEL 'm' NOW (CHAIN 2).\n", it(2, 1), done_chain(2),
+                 "SAMPLING FOR MODEL 'm' NOW (CHAIN 3).\n", it(3, 1), it(3, 250)))
+s <- run_status(d, state = s$memory, now = at(21), check_processes = FALSE)
+stopifnot(abs(s$overall - (2 + 0.25) / 3) < 0.01, !s$all_finished, s$workers$bar[2] == 2)
+put(d, 2, paste0(head_line(2, 4343), "SAMPLING FOR MODEL 'm' NOW (CHAIN 2).\n", it(2, 1), done_chain(2),
+                 "SAMPLING FOR MODEL 'm' NOW (CHAIN 3).\n", it(3, 1), done_chain(3)))
+s <- run_status(d, state = s$memory, now = at(40), check_processes = FALSE)
+stopifnot(s$overall == 1, s$all_finished)
+stopifnot(identical(unfinished_workers(d), integer(0)))
+# not all bars done -> interrupted is detected
+put(d, 2, paste0(head_line(2, 4343), "SAMPLING FOR MODEL 'm' NOW (CHAIN 2).\n", it(2, 1), done_chain(2)))
+stopifnot(length(unfinished_workers(d)) == 2)
+## bars_per_worker and bars_total together are refused
+stopifnot(inherits(try(check_bar_counts(2, 3), silent = TRUE), "try-error"))
+
 ## base64 for PowerShell
 stopifnot(base64_encode(charToRaw("Man")) == "TWFu", base64_encode(charToRaw("Ma")) == "TWE=",
           base64_encode(charToRaw("M")) == "TQ==")
