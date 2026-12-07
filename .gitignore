@@ -5,3 +5,5 @@
 # logs written by test runs
 monitor_logs/
 dev/scenarios/out/
+# rstan compiled model cache (rstan_options(auto_write = TRUE))
+dev/scenarios/*.rds
