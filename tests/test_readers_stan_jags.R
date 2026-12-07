@@ -90,6 +90,11 @@ stopifnot(r$phase == "preparing", nrow(r$bars) == 0, r$note == "adapting 40%")
 zero <- which(grepl("\\|   0%", pieces))
 r <- read_jags(paste(pieces[1:zero[1]], collapse = "\r"))
 stopifnot(r$phase == "preparing", nrow(r$bars) == 0, r$note == "starting")
+# next bar has only drawn its 0% after a finished bar
+star100 <- which(grepl("^ *\\|\\*+\\| 100%", pieces))
+next0 <- min(zero[zero > star100[1]])
+r <- read_jags(paste(pieces[1:next0], collapse = "\r"))
+stopifnot(r$phase == "preparing", nrow(r$bars) == 1, r$note == "starting next bar")
 # right after the adaptation bar finished
 plus100 <- which(grepl("^ *\\|\\++\\| 100%", pieces))
 r <- read_jags(paste(pieces[1:plus100], collapse = "\r"))
