@@ -5,8 +5,8 @@ R worker processes. The progress bars that workers print normally go
 nowhere; this package gives every worker its own log file and shows them in a
 separate window, refreshed every 30 s.
 
-Status: step 1 of the plan, **nimble on Windows**. Stan, JAGS, Mac and Linux
-come next.
+Status: **nimble, rstan and rjags / jagsUI on Windows**. Mac and Linux come
+next.
 
 ## Use
 
@@ -30,6 +30,7 @@ cl <- monitored_cluster(
   refresh = 30,                   # seconds between updates
   stall_minutes = 60,             # warn when no progress for this long
   bars_per_worker = 3,            # if each chain runs mcmc$run() in 3 chunks
+  # bars_total = 6,               # or: bars of the whole run (6 chains on 3 workers)
   notify = notify_popup()         # pop-up on error / stop / stall / done (off by default)
 )
 
@@ -42,6 +43,47 @@ run_status("monitor_logs/set1")       # print the status in any R session
 
 `notify` can be any `function(event)`; `event` has `type`, `message`,
 `run_name`, `time` and `log_dir`. It runs in the monitor's own R process.
+
+### rstan and jagsUI (they start their own workers)
+
+`rstan::sampling(..., cores = 4)` and `jagsUI::jags(..., parallel = TRUE)`
+make their own cluster, so there is no `makeCluster()` to replace. Wrap the
+call in `monitored_run()` instead; the call itself stays as it is:
+
+```r
+fit <- monitored_run(
+  sampling(model, data = d, chains = 4, cores = 4),
+  engine = "stan", run_name = "model1",
+  bars_total = 4)                         # optional: number of chains
+
+out <- monitored_run(
+  jags(data, inits, params, "model.txt", n.chains = 3, n.burnin = 1000,
+       n.iter = 5000, parallel = TRUE),
+  engine = "jags", run_name = "model2",
+  bars_total = 6)                         # optional: chains x 2 (burn-in + sampling)
+```
+
+The same options as `monitored_cluster()` work (`log_dir`, `refresh`,
+`stall_minutes`, `notify`, ...). Without `bars_total` the window shows each
+worker's current bar; with it, overall progress and time left, also when
+there are more chains than cores (then a worker runs several chains one
+after the other, and the window counts them all).
+
+- rstan: one bar per chain, from rstan's iteration lines (keep `refresh`
+  above 0; the default prints every 10%).
+- JAGS: rjags draws a text bar only in interactive sessions, and jagsUI
+  turns it off for parallel chains. In the monitored workers (only there)
+  it is switched on and written straight to the worker log. One bar for
+  burn-in (if `n.burnin > 0`) and one for sampling per chain; adaptation is
+  shown as "adapting 40%" but not counted, because whether JAGS adapts
+  depends on the model.
+- Only workers started with `parallel::makeCluster()` while the code runs
+  are monitored. Chains run in the main session (`cores = 1`,
+  `parallel = FALSE`) are not.
+- rjags used in your own cluster code: `monitored_cluster(engine = "jags")`.
+  rstan in your own cluster code: `monitored_cluster(engine = "stan")`.
+- Not tested yet: R2jags (`jags.parallel()`). Not covered: cmdstanr (it runs
+  CmdStan programs, not R workers).
 
 ## What the window shows
 
@@ -72,8 +114,15 @@ the end. Closing it never affects the run.
   reads files. On Windows it is started through Windows' process service
   (WMI), because a window started with `start` from R is closed when that R
   session ends.
-- Readers turn a log into progress, one per engine (`R/readers.R`). Add one
-  with `register_reader("engine", fun)`.
+- `monitored_run()`: while the code runs, every new worker started with
+  `makeCluster()` first runs a small setup (`worker_setup.rds`, passed on
+  its command line through parallel's `rscript_args` default, which is put
+  back afterwards). It takes the next free number (`slots/<k>`), opens
+  `worker_<k>.log` and logs errors and warnings like above
+  (`R/worker_setup.R`). The monitor counts the logs, so the number of
+  workers need not be known in advance.
+- Readers turn a log into progress, one per engine (`R/readers.R`,
+  `R/readers_stan_jags.R`). Add one with `register_reader("engine", fun)`.
 
 ## Files in a run's log folder
 
@@ -84,16 +133,21 @@ the end. Closing it never affects the run.
 | `done` / `error` / `interrupted` | main session | end markers |
 | `status.txt` | monitor | the latest screen as text |
 | `monitor_state.rds` | monitor | timing memory (for time left) |
+| `worker_setup.rds`, `slots/` | `monitored_run()` | setup for new workers, worker numbers |
 
 ## Development
 
 ```
 Rscript dev/run_unit_tests.R                 # unit tests (no nimble needed)
 Rscript dev/scenarios/scenario.R normal      # tiny nimble model, 3 chains
+Rscript dev/scenarios/engine_scenario.R jags_normal   # jagsUI, 3 chains on 2 cores
+Rscript dev/scenarios/engine_scenario.R stan_normal   # rstan, 2 chains
 ```
 
 Scenarios: `normal`, `worker_error`, `kill_main`, `close_monitor`,
-`foreach_error`, `stall`. `Rscript dev/test_stop_markers.R` checks how runs
+`foreach_error`, `stall`; for rstan / jagsUI: `jags_normal`, `jags_error`,
+`jags_kill`, `stan_normal`, `stan_more` (3 chains on 2 cores).
+`Rscript dev/test_stop_markers.R` checks how runs
 end (done / stopped early) with real worker processes;
 `Rscript dev/test_code_version.R` checks the warning when an R session runs
 an older version of the code than the files on disk.
