@@ -39,30 +39,40 @@ worker_replace_in_namespace <- function(name, value, ns) {
 #   - interactive() counts as TRUE,
 #   - the bar is written straight to the worker log (when there is one),
 #     past any capture.output() / sink() of the calling code.
+# R2jags keeps its own copy of that function (.update.jags, used for the
+# burn-in), so the same is done there.
 worker_force_jags_bar <- function() {
-  switch_on <- function(...) {
+  switch_on <- function(fun, pkg) {
     res <- tryCatch({
-      suppressMessages(suppressWarnings(
-        trace("update.jags", where = asNamespace("rjags"), print = FALSE,
-              tracer = quote({
-                progress.bar <- "text"
-                interactive <- function() TRUE
-                txtProgressBar <- function(...) {
-                  con <- get0(".parallelobserver_con", envir = globalenv(), inherits = FALSE)
-                  ok <- !is.null(con) && tryCatch(isOpen(con), error = function(e) FALSE)
-                  utils::txtProgressBar(..., file = if (ok) con else "")
-                }
-              }))))
+      ns <- asNamespace(pkg)
+      if (exists(fun, envir = ns, inherits = FALSE)) {
+        suppressMessages(suppressWarnings(
+          trace(fun, where = ns, print = FALSE,
+                tracer = quote({
+                  progress.bar <- "text"
+                  interactive <- function() TRUE
+                  txtProgressBar <- function(...) {
+                    con <- get0(".parallelobserver_con", envir = globalenv(), inherits = FALSE)
+                    ok <- !is.null(con) && tryCatch(isOpen(con), error = function(e) FALSE)
+                    utils::txtProgressBar(..., file = if (ok) con else "")
+                  }
+                }))))
+      }
       TRUE
     }, error = function(e) conditionMessage(e))
     if (!isTRUE(res)) {
       cat("\n[observer] ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-          " WARNING: could not switch on the JAGS progress bar: ", res, "\n", sep = "")
+          " WARNING: could not switch on the JAGS progress bar (", pkg, "): ", res,
+          "\n", sep = "")
     }
     invisible(NULL)
   }
-  if (isNamespaceLoaded("rjags")) switch_on() else
-    setHook(packageEvent("rjags", "onLoad"), switch_on)
+  targets <- list(c("update.jags", "rjags"), c(".update.jags", "R2jags"))
+  for (t in targets) local({
+    fun <- t[1]; pkg <- t[2]
+    if (isNamespaceLoaded(pkg)) switch_on(fun, pkg) else
+      setHook(packageEvent(pkg, "onLoad"), function(...) switch_on(fun, pkg))
+  })
   invisible(TRUE)
 }
 
