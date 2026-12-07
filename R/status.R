@@ -26,18 +26,43 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   reader <- get_reader(info$engine)
   stall_secs <- info$stall_minutes * 60
   B <- info$bars_per_worker
+  # bars_total: number of bars of the whole run, however they are spread
+  # over the workers (e.g. rstan / jagsUI hand chains to whichever worker is
+  # free). Used instead of bars_per_worker.
+  Tb <- info$bars_total %||% NA_integer_
+  if (!is.na(Tb)) B <- NA_integer_
+
+  # Workers started later by a sampler package (monitored_run): their
+  # number is the number of logs so far, their process ids are read from
+  # the first line of each log (kept in the monitor's memory).
+  dynamic <- identical(info$dynamic_workers, "TRUE")
+  if (dynamic) {
+    logs <- list.files(log_dir, pattern = "^worker_[0-9]+\\.log$")
+    info$n_workers <- if (length(logs)) max(as.integer(gsub("[^0-9]", "", logs))) else 0L
+    info$worker_pids <- vapply(seq_len(info$n_workers), function(k)
+      worker_memory(state, k)$pid %||% NA_integer_, integer(1))
+    info$worker_name <- state$worker_name %||% ""
+  }
+  n_workers <- info$n_workers
 
   # Order matters: processes and end markers first, logs last. Then a run
   # that is marked done is always shown with its complete logs.
   main_alive <- NA
-  worker_alive <- rep(NA, info$n_workers)
+  worker_alive <- rep(NA, n_workers)
   if (check_processes) {
+    no_name <- function(x) is.na(x) || !nzchar(x %||% "")
+    wp <- info$worker_pids
     tab <- process_table(names = c(info$main_name, info$worker_name),
-                         pids = c(if (is.na(info$main_name) || !nzchar(info$main_name %||% "")) info$main_pid,
-                                  if (is.na(info$worker_name) || !nzchar(info$worker_name %||% "")) info$worker_pids))
+                         pids = c(if (no_name(info$main_name)) info$main_pid,
+                                  if (no_name(info$worker_name)) wp))
     main_alive <- pids_alive(info$main_pid, info$main_name, tab)
-    if (length(info$worker_pids) == info$n_workers) {
-      worker_alive <- pids_alive(info$worker_pids, rep(info$worker_name, info$n_workers), tab)
+    if (length(wp) == n_workers && n_workers > 0) {
+      known <- !is.na(wp)
+      worker_alive[known] <- pids_alive(wp[known], rep(info$worker_name, sum(known)), tab)
+      if (dynamic && no_name(info$worker_name) && any(isTRUE_vec(worker_alive))) {
+        # remember the program name, so later checks can use it (faster)
+        state$worker_name <- process_names(wp[which(isTRUE_vec(worker_alive))[1]], tab)
+      }
     }
   }
   done <- read_marker(log_dir, "done")
@@ -50,10 +75,10 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     intr <- read_marker(log_dir, "interrupted")
   }
 
-  workers <- vector("list", info$n_workers)
+  workers <- vector("list", n_workers)
   events <- list()
-  for (k in seq_len(info$n_workers)) {
-    ws <- state$workers[[k]] %||% new_worker_state()
+  for (k in seq_len(n_workers)) {
+    ws <- worker_memory(state, k) %||% new_worker_state()
     text <- read_text(worker_log_file(log_dir, k))
     if (is.null(text)) {
       text <- ws$last_text %||% ""      # could not read now: use last version
@@ -64,6 +89,10 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
         ws$log_change_time <- now
       }
       ws$last_text <- text
+      if (is.null(ws$pid)) {
+        pid <- regmatches(text, regexec("\\[observer\\] [^\n]* pid ([0-9]+) log started", text))[[1]]
+        if (length(pid)) ws$pid <- as.integer(pid[2])
+      }
     }
     ev <- observer_events(text)
     if (nrow(ev)) events[[length(events) + 1]] <- cbind(worker = k, ev)
@@ -80,8 +109,9 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
       }
       ws$n_bars <- nb
       ws$bar_start <- now
-      # bar seen with 0 marks: its start is known to within one refresh
-      ws$start_exact <- !is.null(cur) && cur$marks == 0
+      # bar seen at (almost) 0 marks: its start is known to within one
+      # refresh (rstan's first line is iteration 1, not 0)
+      ws$start_exact <- !is.null(cur) && cur$marks <= max(0, cur$total %/% 100)
       ws$first_obs_time <- now
       ws$first_obs_marks <- if (is.null(cur)) 0L else cur$marks
       ws$last_marks <- ws$first_obs_marks
@@ -113,10 +143,11 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
       max(0, mean(ws$bar_durations) - as.numeric(difftime(now, ws$bar_start, units = "secs")))
     } else NA_real_
     n_done <- sum(bars$done)
+    bar_secs <- if (length(ws$bar_durations)) mean(ws$bar_durations) else
+      if (!is.na(rate)) rate * total else NA_real_
     if (!is.na(B) && B > 0) {
       frac <- min(1, (n_done + if (!is.null(cur) && !cur_done) marks / total else 0) / B)
       bars_left <- max(0, B - n_done - if (!is.null(cur) && !cur_done) 1 else 0)
-      bar_secs <- if (length(ws$bar_durations)) mean(ws$bar_durations) else if (!is.na(rate)) rate * total else NA_real_
       left <- if (frac >= 1) 0 else if (bars_left == 0) left_bar else left_bar + bars_left * bar_secs
     } else {
       frac <- if (is.null(cur)) 0 else marks / total
@@ -136,22 +167,31 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
 
     workers[[k]] <- data.frame(
       worker = k, label = if (is.null(cur)) "" else cur$label, phase = parsed$phase,
+      note = parsed$note %||% "",
       bar = nb, bars_done = n_done, marks = marks, total = total, fraction = frac,
-      left_secs = left, rough = rough, stalled = stalled,
+      left_secs = left, bar_secs = bar_secs,
+      bar_age = if (is.null(cur)) NA_real_ else as.numeric(difftime(now, ws$bar_start, units = "secs")),
+      rough = rough, stalled = stalled,
       since_mark_secs = since_mark,
       last_log_change = ws$log_change_time %||% as.POSIXct(NA),
       stringsAsFactors = FALSE)
     state$workers[[k]] <- ws
   }
-  workers <- do.call(rbind, workers)
+  workers <- if (n_workers) do.call(rbind, workers) else empty_workers()
   events <- if (length(events)) do.call(rbind, events) else
     data.frame(worker = integer(0), time = character(0), type = character(0), message = character(0))
 
   workers$alive <- worker_alive
+  # Process gone while it still had work. Workers made by a sampler package
+  # (dynamic) end normally when it finishes, so only count unfinished ones.
+  workers$gone <- isFALSE_vec(worker_alive) &
+    (!dynamic | workers$phase %in% c("sampling", "preparing"))
   errors <- events[events$type == "ERROR", , drop = FALSE]
   # a worker with an error that is not sampling any more has stopped because of it
+  all_finished <- n_workers > 0 &&
+    if (!is.na(Tb)) sum(workers$bars_done) >= Tb else !is.na(B) && all(workers$bars_done >= B)
   workers$failed <- workers$worker %in% errors$worker & workers$phase != "sampling" &
-    !(workers$phase == "between" & !is.na(B) & workers$bars_done >= B)
+    !(workers$phase == "between" & ((!is.na(B) & workers$bars_done >= B) | all_finished))
 
   # error wins over interrupted, and both win over done (the cluster is
   # still stopped after an error or after pressing Stop)
@@ -171,11 +211,23 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     run_state <- "running"
   }
 
-  all_finished <- !is.na(B) && all(workers$bars_done >= B)
-  overall <- mean(workers$fraction)
   running <- run_state == "running"
-  left_all <- if (running && !all_finished && all(!is.na(workers$left_secs[workers$fraction < 1])))
-    max(c(0, workers$left_secs), na.rm = TRUE) else NA_real_
+  if (!is.na(Tb) && Tb > 0) {
+    # whole run: finished bars plus the running parts, out of bars_total
+    busy <- workers$phase == "sampling"
+    overall <- min(1, (sum(workers$bars_done) + sum(workers$fraction[busy])) / Tb)
+    not_started <- max(0, Tb - sum(workers$bar))
+    bar_secs <- if (any(!is.na(workers$bar_secs))) mean(workers$bar_secs, na.rm = TRUE) else NA_real_
+    # a bar that just started (no speed yet): as long as the bars so far
+    left_b <- ifelse(is.na(workers$left_secs), pmax(0, bar_secs - workers$bar_age), workers$left_secs)
+    left_busy <- if (any(busy)) max(left_b[busy]) else 0
+    left_all <- if (!running || all_finished) NA_real_ else
+      left_busy + if (not_started > 0) ceiling(not_started / n_workers) * bar_secs else 0
+  } else {
+    overall <- if (n_workers) mean(workers$fraction) else 0
+    left_all <- if (running && n_workers > 0 && !all_finished && all(!is.na(workers$left_secs[workers$fraction < 1])))
+      max(c(0, workers$left_secs), na.rm = TRUE) else NA_real_
+  }
   last_change <- suppressWarnings(max(workers$last_log_change, na.rm = TRUE))
   if (!is.finite(last_change)) last_change <- as.POSIXct(NA)
 
@@ -190,7 +242,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
                                 round(100 * overall), intr$message),
                 "Workers may keep computing their current chain until it ends or this R session is closed.")
   }
-  dead <- which(isFALSE_vec(worker_alive))
+  dead <- which(workers$gone)
   if (run_state == "running" && length(dead)) {
     alerts <- c(alerts, sprintf("Worker %s stopped (process gone).", paste(dead, collapse = ", ")))
   }
@@ -211,9 +263,25 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
 }
 
 isFALSE_vec <- function(x) !is.na(x) & !x
+isTRUE_vec <- function(x) !is.na(x) & x
+
+# The monitor's memory for worker k (NULL if there is none yet)
+worker_memory <- function(state, k) {
+  if (k <= length(state$workers)) state$workers[[k]] else NULL
+}
+
+empty_workers <- function() {
+  data.frame(worker = integer(0), label = character(0), phase = character(0),
+             note = character(0),
+             bar = integer(0), bars_done = integer(0), marks = integer(0),
+             total = integer(0), fraction = numeric(0), left_secs = numeric(0),
+             bar_secs = numeric(0), bar_age = numeric(0),
+             rough = logical(0), stalled = logical(0), since_mark_secs = numeric(0),
+             last_log_change = as.POSIXct(character(0)), stringsAsFactors = FALSE)
+}
 
 new_state <- function(info) {
-  list(run_name = info$run_name, workers = vector("list", info$n_workers),
+  list(run_name = info$run_name, workers = list(), worker_name = NULL,
        end_time = NULL, notified = character(0), last_update = NULL)
 }
 
@@ -221,5 +289,6 @@ new_worker_state <- function() {
   list(n_bars = 0L, bar_start = as.POSIXct(NA), start_exact = FALSE,
        first_obs_time = as.POSIXct(NA), first_obs_marks = 0L,
        last_marks = 0L, last_mark_time = NULL, log_size = NULL,
-       log_change_time = NULL, bar_durations = numeric(0), seen_before = FALSE)
+       log_change_time = NULL, bar_durations = numeric(0), seen_before = FALSE,
+       pid = NULL)
 }
