@@ -124,6 +124,7 @@ current_events <- function(st) {
   if (st$state == "done") add("done", "done", sprintf("Run %s finished.", st$info$run_name))
   if (st$state == "stopped") add("stopped", "stopped", st$alerts[1])
   if (st$state == "error") add("error_main", "error", paste("Run ended with an error:", st$error$message))
+  if (st$state == "interrupted") add("interrupted", "stopped", st$alerts[1])
   if (nrow(st$errors)) {
     for (i in seq_len(nrow(st$errors))) {
       e <- st$errors[i, ]

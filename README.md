@@ -56,7 +56,9 @@ STATUS: running
 
 Watchdog: main R session gone ("STOPPED at 29%"), a worker process gone,
 errors and warnings from workers (with time), no progress for
-`stall_minutes`, and "done" with the total time. The window stays open at
+`stall_minutes`, a run stopped with Esc / the Stop button ("STOPPED BEFORE
+THE CHAINS FINISHED"; also when `stopCluster()` is called while a bar is
+still running), and "done" with the total time. The window stays open at
 the end. Closing it never affects the run.
 
 ## How it works
@@ -79,7 +81,7 @@ the end. Closing it never affects the run.
 |---|---|---|
 | `run_info.dcf` | main session | run name, engine, process ids, settings |
 | `worker_<k>.log` | worker k | everything the worker prints |
-| `done` / `error` | main session | end markers |
+| `done` / `error` / `interrupted` | main session | end markers |
 | `status.txt` | monitor | the latest screen as text |
 | `monitor_state.rds` | monitor | timing memory (for time left) |
 
@@ -90,4 +92,6 @@ Rscript dev/run_unit_tests.R                 # unit tests (no nimble needed)
 Rscript dev/scenarios/scenario.R normal      # tiny nimble model, 3 chains
 ```
 
-Scenarios: `normal`, `worker_error`, `kill_main`, `close_monitor`.
+Scenarios: `normal`, `worker_error`, `kill_main`, `close_monitor`,
+`foreach_error`, `stall`. `Rscript dev/test_stop_markers.R` checks how runs
+end (done / stopped early) with real worker processes.

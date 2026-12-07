@@ -36,7 +36,7 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
   log_dir <- normalizePath(log_dir, winslash = "/")
   # a log folder from an earlier run would confuse the monitor
-  old <- list.files(log_dir, pattern = "^(worker_[0-9]+\\.log|done|error|run_info\\.dcf|monitor_state\\.rds|status\\.txt|notify\\.rds)$",
+  old <- list.files(log_dir, pattern = "^(worker_[0-9]+\\.log|done|error|interrupted|run_info\\.dcf|monitor_state\\.rds|status\\.txt|notify\\.rds)$",
                     full.names = TRUE)
   if (length(old)) {
     stop("The log folder already contains files from another run: ", log_dir,
@@ -113,20 +113,42 @@ stopCluster.observed_cluster <- function(cl = NULL) {
   # only the full cluster ends the run (not a subset like cl[1:2])
   if (!is.null(log_dir) && file.exists(run_info_file(log_dir))) {
     n <- tryCatch(read_run_info(log_dir)$n_workers, error = function(e) NA)
-    if (identical(as.integer(n), length(cl)) && !file.exists(marker_file(log_dir, "done")) &&
-        !file.exists(marker_file(log_dir, "error"))) {
-      write_marker(log_dir, "done", "cluster stopped")
+    no_marker <- !any(file.exists(marker_file(log_dir, c("done", "error", "interrupted"))))
+    if (identical(as.integer(n), length(cl)) && no_marker) {
+      # Stopped while chains were still sampling (e.g. after pressing Esc /
+      # the Stop button and then calling stopCluster): that is not "done".
+      busy <- tryCatch(unfinished_workers(log_dir), error = function(e) integer(0))
+      if (length(busy)) {
+        write_marker(log_dir, "interrupted", sprintf(
+          "cluster stopped while worker %s had not finished", paste(busy, collapse = ", ")))
+      } else {
+        write_marker(log_dir, "done", "cluster stopped")
+      }
     }
   }
   NextMethod()
 }
 
-#' Run code and record whether it ended with an error
+# Workers whose chains have not finished, judged from their logs: a progress
+# bar still running, or (with bars_per_worker) fewer bars than expected.
+# Workers that never printed a bar (e.g. spare workers) and workers that
+# stopped with an error do not count.
+unfinished_workers <- function(log_dir) {
+  st <- run_status(log_dir, check_processes = FALSE)
+  w <- st$workers
+  B <- st$info$bars_per_worker
+  busy <- w$phase == "sampling"
+  if (!is.na(B)) busy <- busy | (w$bar > 0 & w$bars_done < B)
+  w$worker[busy & !w$failed]
+}
+
+#' Run code and record how it ended
 #'
 #' Optional. Wrap the code that uses a monitored cluster. If it fails, the
 #' error message is written to the log folder and the monitor shows it; the
-#' error is then passed on as usual. If `stop_cluster = TRUE` the cluster is
-#' stopped at the end either way.
+#' error is then passed on as usual. If you stop it (Esc / the Stop button),
+#' the monitor shows "stopped by the user". If `stop_cluster = TRUE` the
+#' cluster is stopped at the end in every case.
 #'
 #' @param cl A cluster from [monitored_cluster()].
 #' @param expr Your code.
@@ -136,12 +158,18 @@ run_with_monitor <- function(cl, expr, stop_cluster = TRUE) {
   log_dir <- attr(cl, "log_dir")
   if (is.null(log_dir)) stop("cl must come from monitored_cluster()", call. = FALSE)
   if (stop_cluster) on.exit(try(parallel::stopCluster(cl), silent = TRUE), add = TRUE)
-  # tryCatch (not withCallingHandlers): only errors that really end `expr`
-  # count, not ones the code catches itself.
-  tryCatch(expr, error = function(e) {
-    write_marker(log_dir, "error", conditionMessage(e))
-    stop(e)
-  })
+  # Errors: tryCatch (not withCallingHandlers), so only errors that really
+  # end `expr` count, not ones the code catches itself.
+  # Esc / Stop button: an "interrupt" condition. withCallingHandlers only
+  # notes it and lets it carry on, so stopping works exactly as before.
+  tryCatch(
+    withCallingHandlers(expr, interrupt = function(i) {
+      write_marker(log_dir, "interrupted", "stopped by the user (Esc / Stop button)")
+    }),
+    error = function(e) {
+      write_marker(log_dir, "error", conditionMessage(e))
+      stop(e)
+    })
 }
 
 # Where the monitor window can find this package's code:

@@ -64,6 +64,33 @@ write_marker(d, "done", "cluster stopped")
 s <- run_status(d, now = at(6), check_processes = FALSE)
 stopifnot(s$state == "error")
 
+## stopped before the chains finished (Esc / Stop button)
+d <- fake_run(2)
+put(d, 1, paste0(ruler, "\n|", strrep("-", 20)))
+put(d, 2, paste0(ruler, "\n|", strrep("-", 30)))
+stopifnot(identical(unfinished_workers(d), 1:2))
+write_marker(d, "interrupted", "stopped by the user (Esc / Stop button)")
+write_marker(d, "done", "cluster stopped")   # must not win
+s <- run_status(d, now = at(9), check_processes = FALSE)
+stopifnot(s$state == "interrupted", grepl("before the chains finished", s$alerts[1]))
+txt <- format_status(s, ascii = TRUE)
+stopifnot(any(grepl("STATUS: STOPPED BEFORE THE CHAINS FINISHED \\(at 45%\\)", txt)),
+          any(grepl("worker 1 .* stopped$", txt)))
+# ... but an error still wins over it
+write_marker(d, "error", "boom")
+stopifnot(run_status(d, now = at(10), check_processes = FALSE)$state == "error")
+
+## unfinished_workers: finished bars, spare workers, chunks
+d <- fake_run(3)
+put(d, 1, paste0(ruler, "\n|", strrep("-", 55), "|\n"))
+put(d, 2, paste0(ruler, "\n|", strrep("-", 55), "|\n"))
+put(d, 3, "[observer] 2026-12-07 10:00:00 worker 3 pid 1 log started\n")   # spare worker
+stopifnot(length(unfinished_workers(d)) == 0)
+d <- fake_run(2, B = 2)
+put(d, 1, paste0(ruler, "\n|", strrep("-", 55), "|\n"))   # 1 of 2 chunks done
+put(d, 2, paste0(ruler, "\n|", strrep("-", 55), "|\n", ruler, "\n|", strrep("-", 55), "|\n"))
+stopifnot(identical(unfinished_workers(d), 1L))
+
 ## a worker that failed (error, no bar running) is marked as failed
 d <- fake_run(2)
 put(d, 1, paste0(ruler, "\n|", strrep("-", 5)))

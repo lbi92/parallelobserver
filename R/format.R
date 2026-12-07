@@ -45,7 +45,7 @@ format_status <- function(x, ascii = use_ascii(), bar_width = 24) {
       sampling  = "sampling",
       between   = if (!is.na(B) && r$bars_done >= B) "finished" else "bar finished",
       r$phase)
-    if (x$state %in% c("stopped", "error") && r$phase %in% c("sampling", "preparing", "starting")) {
+    if (x$state %in% c("stopped", "error", "interrupted") && r$phase %in% c("sampling", "preparing", "starting")) {
       phase <- "stopped"
     }
     if (isTRUE(r$failed)) phase <- "ERROR (see below)"
@@ -74,6 +74,7 @@ format_status <- function(x, ascii = use_ascii(), bar_width = 24) {
     done    = sprintf("STATUS: DONE%s  (total time %s)",
                       if (nrow(x$errors)) " - with errors in worker logs" else "", fmt_dur(elapsed)),
     error   = "STATUS: ENDED WITH AN ERROR",
+    interrupted = sprintf("STATUS: STOPPED BEFORE THE CHAINS FINISHED (at %.0f%%)", 100 * x$overall),
     stopped = sprintf("STATUS: STOPPED - main R session is gone (at %.0f%%)", 100 * x$overall))
 
   out <- c(head, rule, lines, rule, foot, state_line)

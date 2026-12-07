@@ -2,7 +2,8 @@
 #
 #   run_info.dcf      written once by the main session: who/what/when
 #   worker_<k>.log    one per worker: everything the worker prints
-#   done / error      marker files written by the main session at the end
+#   done / error /    marker files written by the main session at the end
+#   interrupted       (interrupted = stopped before the chains finished)
 #   notify.rds        optional notification function (see notify_popup())
 #   monitor_state.rds the monitor's own memory (progress history)
 #   status.txt        the monitor's latest screen as plain text
@@ -12,7 +13,10 @@
 
 run_info_file <- function(log_dir) file.path(log_dir, "run_info.dcf")
 worker_log_file <- function(log_dir, k) file.path(log_dir, sprintf("worker_%d.log", k))
-marker_file <- function(log_dir, what = c("done", "error")) file.path(log_dir, match.arg(what))
+marker_file <- function(log_dir, what) {
+  stopifnot(all(what %in% c("done", "error", "interrupted")))
+  file.path(log_dir, what)
+}
 
 write_run_info <- function(log_dir, info) {
   # one value per field; vectors are stored space separated

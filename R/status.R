@@ -42,10 +42,12 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   }
   done <- read_marker(log_dir, "done")
   err <- read_marker(log_dir, "error")
-  if (is.null(done) && is.null(err) && isFALSE(main_alive)) {
+  intr <- read_marker(log_dir, "interrupted")
+  if (is.null(done) && is.null(err) && is.null(intr) && isFALSE(main_alive)) {
     # the main session may have written a marker just before ending
     done <- read_marker(log_dir, "done")
     err <- read_marker(log_dir, "error")
+    intr <- read_marker(log_dir, "interrupted")
   }
 
   workers <- vector("list", info$n_workers)
@@ -151,10 +153,14 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   workers$failed <- workers$worker %in% errors$worker & workers$phase != "sampling" &
     !(workers$phase == "between" & !is.na(B) & workers$bars_done >= B)
 
-  # an error marker wins over done (the cluster is still stopped after an error)
+  # error wins over interrupted, and both win over done (the cluster is
+  # still stopped after an error or after pressing Stop)
   if (!is.null(err)) {
     run_state <- "error"
     state$end_time <- state$end_time %||% err$time
+  } else if (!is.null(intr)) {
+    run_state <- "interrupted"
+    state$end_time <- state$end_time %||% intr$time
   } else if (!is.null(done)) {
     run_state <- "done"
     state$end_time <- state$end_time %||% done$time
@@ -179,6 +185,11 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
                                 round(100 * overall), format(state$end_time, "%d %b %H:%M")))
   }
   if (run_state == "error") alerts <- c(alerts, paste("Run ended with an error:", err$message))
+  if (run_state == "interrupted") {
+    alerts <- c(alerts, sprintf("Run stopped before the chains finished (at %d%%): %s.",
+                                round(100 * overall), intr$message),
+                "Workers may keep computing their current chain until it ends or this R session is closed.")
+  }
   dead <- which(isFALSE_vec(worker_alive))
   if (run_state == "running" && length(dead)) {
     alerts <- c(alerts, sprintf("Worker %s stopped (process gone).", paste(dead, collapse = ", ")))
@@ -194,7 +205,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
                  overall = overall, left_secs = left_all, rough = any(workers$rough),
                  all_finished = all_finished, last_log_change = last_change,
                  main_alive = main_alive, events = events, errors = errors,
-                 alerts = alerts, done = done, error = err,
+                 alerts = alerts, done = done, error = err, interrupted = intr,
                  memory = state),
             class = "observer_status")
 }
