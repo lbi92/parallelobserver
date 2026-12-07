@@ -111,7 +111,10 @@ read_jags <- function(text) {
   bars <- all_bars[known & !adapting, , drop = FALSE]
   rownames(bars) <- NULL
   k <- nrow(all_bars)
-  if (!known[k]) return(list(phase = "preparing", bars = bars, note = "starting"))
+  if (!known[k]) {
+    return(list(phase = "preparing", bars = bars,
+                note = if (nrow(bars)) "starting next bar" else "starting"))
+  }
   if (adapting[k]) {
     note <- if (all_bars$done[k]) "adaptation finished" else sprintf("adapting %d%%", all_bars$marks[k])
     return(list(phase = "preparing", bars = bars, note = note))
