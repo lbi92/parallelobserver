@@ -1,6 +1,23 @@
+# =============================================================================
+# test_unix.R - tests: the Mac / Linux parts (they run on Windows too)
+# =============================================================================
+# Created: 2026-12-08
+# Author:  Lukas Bierhoff
+#
 # The Mac / Linux pieces that can be tested on any system: is there a
 # screen, which terminal program, the Mac script file, reading `ps`, where
 # the monitor goes, and the background monitor. Nothing is opened.
+#
+# What is inside (each "##" block is one group of checks):
+#   has_display(); linux_terminal_command(); parse_ps_output()
+#   write_mac_command_file() (read back by a POSIX shell when there is one)
+#   open_monitor() on Mac / Linux: window, background, RStudio Terminal
+#   monitor_loop() in the background; monitor_words(); run_detached()
+#   (only on Mac / Linux)
+#
+# Run with dev/run_unit_tests.R (or source() after loading the package).
+# Stops with an error at the first check that fails.
+# =============================================================================
 if (!exists("open_monitor")) library(parallelobserver)
 
 ## is there a screen?
@@ -14,6 +31,9 @@ stopifnot(!has_display("linux", env = c(HOME = "/home/a")))
 stopifnot(!has_display("linux", env = c(DISPLAY = "")))
 
 ## which terminal program (Linux)
+# cmd: a monitor command (three words)
+# only(...): a stand-in "is this program installed?" that says yes only for
+# the programs given
 cmd <- c("/usr/lib/R/bin/Rscript", "/x/monitor_main.R", "/runs/a b")
 only <- function(...) { have <- c(...); function(p) p %in% have }
 stopifnot(identical(linux_terminal_command(cmd, NULL, "", only("xterm", "gnome-terminal")),
@@ -36,6 +56,7 @@ stopifnot(identical(linux_terminal_command(cmd, c("tilix", "-e"), "", only("xter
 stopifnot(is.null(linux_terminal_command(cmd, NULL, "", only())))
 
 ## reading `ps -A -o pid=,stat=,comm=`
+# linux / mac: lines as `ps` prints them there; p / tab: the table read
 linux <- c("    1 Ss   systemd", "  812 Sl   rsession", " 9001 S    R", " 9002 Z    R",
            " 9003 R+   Rscript")
 p <- parse_ps_output(linux)
@@ -57,6 +78,9 @@ stopifnot(identical(pids_alive(c(9001L, 9002L, 4L), names = c("R", "R", "R"), ta
 ## the Mac script file
 d <- file.path(tempdir(), paste0("po_unix_", paste(sample(letters, 8), collapse = "")))
 dir.create(d)
+# d: a temporary folder; f: the script file; txt: its lines
+# sh: a POSIX shell (if there is one); probe: a script that prints the
+# words instead of running them; got: what it printed
 f <- write_mac_command_file(d, words = c("/Library/R/bin/Rscript", "/x/monitor_main.R",
                                          "/Users/a/my runs/it's"))
 txt <- readLines(f)
@@ -72,6 +96,13 @@ if (nzchar(sh)) {
 }
 
 ## where the monitor goes on Mac / Linux (stand-ins, nothing is opened)
+# opened: which stand-in openers were called
+# fake_window(), broken_window(), fake_bg(), fake_rstudio(): stand-ins for
+# a terminal window, a missing terminal program, the background monitor
+# and the RStudio Terminal pane
+# go(): open_monitor() with these stand-ins (mode: the window setting;
+# rstudio_ok / display_ok: is RStudio / a screen there; unix: Mac / Linux)
+# r: open_monitor()'s result; msg: its messages
 opened <- character(0)
 fake_window <- function(log_dir) { opened <<- c(opened, "window"); NA_integer_ }
 broken_window <- function(log_dir) stop("no terminal program found")
@@ -110,15 +141,18 @@ write_run_info(d, list(run_name = "bg", engine = "nimble", log_dir = d, n_worker
                        code_dir = "", monitor_pid = ""))
 writeLines("[observer] log started", worker_log_file(d, 1))
 write_marker(d, "done", "finished")
+# out: what the monitor printed (must be nothing); st: its last status
 out <- capture.output(st <- monitor_loop(d, max_cycles = 1, background = TRUE))
 stopifnot(!length(out), file.exists(file.path(d, "status.txt")), st$state == "done")
 
 ## the monitor command for the background (words, no shell quoting needed)
+# w: the command's words
 w <- monitor_words(d, "--background")
 stopifnot(length(w) == 4, w[4] == "--background", basename(w[2]) == "monitor_main.R")
 
 ## run_detached really starts something (only where a POSIX shell is the system shell)
 if (.Platform$OS.type != "windows") {
+  # pid: the process id of the started program
   pid <- run_detached(c("sleep", "1"))
   stopifnot(!is.na(pid), isTRUE(pids_alive(pid)))
 }

@@ -1,3 +1,9 @@
+# =============================================================================
+# worker_setup.R - setting up workers that a sampler package starts itself
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # Setting up worker processes that a sampler package starts itself
 # (rstan, jagsUI, ...), see monitored_run().
 #
@@ -17,10 +23,20 @@
 # All of this changes only the worker processes, which end with the run.
 # Every step is protected: if something fails, the worker runs as usual,
 # only without (part of) the log.
+#
+# What is inside:
+#   worker_replace_in_namespace()   replace a function in a package (worker)
+#   worker_force_jags_bar()         switch on the JAGS progress bar (worker)
+#   make_engine_worker_setup()      the setup function each new worker runs
+#   engine_rscript_args()           the command line that runs it
+# =============================================================================
 
 # Replace a function inside a namespace of the worker process
 # (utils::assignInNamespace refuses base packages like parallel when not
 # called from the top level).
+# name: the function's name; value: the new function; ns: the package name.
+# env: the package's namespace; locked: was the name locked (then lock it
+# again afterwards).
 worker_replace_in_namespace <- function(name, value, ns) {
   env <- asNamespace(ns)
   locked <- bindingIsLocked(name, env)
@@ -41,6 +57,11 @@ worker_replace_in_namespace <- function(name, value, ns) {
 #     past any capture.output() / sink() of the calling code.
 # R2jags keeps its own copy of that function (.update.jags, used for the
 # burn-in), so the same is done there.
+# switch_on(fun, pkg): adds the above to function fun of package pkg (with
+#   trace()); writes an [observer] WARNING when that fails. res: TRUE, or
+#   the error message.
+# targets: the functions to change; if a package is not loaded yet, it is
+#   done as soon as it loads (setHook).
 worker_force_jags_bar <- function() {
   switch_on <- function(fun, pkg) {
     res <- tryCatch({
@@ -79,6 +100,17 @@ worker_force_jags_bar <- function() {
 # The setup function run by each new worker. Self-contained (its
 # environment holds everything it needs, parent = global environment), so
 # it can be saved to a file and run in a worker without this package.
+# log_dir: the run's log folder; engine: "stan", "jags", ...
+# Returns the setup function (monitored_run() saves it as worker_setup.rds).
+# Inside the setup:
+#   ns            the parallel package's namespace (in the worker)
+#   claim_log()   takes the next free number k in slots/ and opens
+#                 worker_<k>.log
+#   parallel_sink parallel's own sinkWorkerOutput(), called first
+#   wrap_receiver(receive)  wraps parallel's receive function so every
+#                 received call is wrapped with wrap_for_logging()
+#   portable(f)   f with the global environment, so it works without this
+#                 package
 make_engine_worker_setup <- function(log_dir, engine) {
   setup <- function() {
     ns <- asNamespace("parallel")
@@ -111,6 +143,7 @@ make_engine_worker_setup <- function(log_dir, engine) {
         msg
       }
     }
+    # nm: parallel's receive functions for the two kinds of socket nodes
     for (nm in c("recvData.SOCK0node", "recvData.SOCKnode")) {
       if (exists(nm, envir = ns, inherits = FALSE)) {
         new_fun <- wrap_receiver(get(nm, envir = ns))
@@ -123,6 +156,7 @@ make_engine_worker_setup <- function(log_dir, engine) {
     invisible(TRUE)
   }
   portable <- function(f) { environment(f) <- globalenv(); f }
+  # the setup's environment: everything it uses, under short names
   environment(setup) <- list2env(list(
     log_dir = log_dir, engine = engine,
     open_log = portable(worker_open_log),
@@ -136,6 +170,8 @@ make_engine_worker_setup <- function(log_dir, engine) {
 # Command line arguments that make each new worker run the setup saved in
 # `setup_file` before it starts working. try(): a failing setup must never
 # stop the worker.
+# setup_file: the saved setup (worker_setup.rds); path: its full path,
+# quoted for R code. Returns c("-e", "<R code>").
 engine_rscript_args <- function(setup_file) {
   path <- encodeString(normalizePath(setup_file, winslash = "/"), quote = "'")
   c("-e", shQuote(sprintf("invisible(try(readRDS(%s)(), silent = TRUE))", path)))

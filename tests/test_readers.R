@@ -1,12 +1,33 @@
+# =============================================================================
+# test_readers.R - tests: the nimble reader, [observer] lines, the registry
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # Unit tests without nimble or workers. Run with dev/run_unit_tests.R
 # (or R CMD check once the package is installed).
+#
+# What is inside (each "##" block is one group of checks):
+#   read_nimble() on a real nimble log (tests/fixtures/nimble_bars.log)
+#   read_nimble() on made-up pieces: half a bar, other output inside a bar,
+#   Windows line ends, another bar width
+#   observer_events(): the [observer] WARNING / ERROR lines
+#   the reader registry: get_reader(), register_reader()
+#
+# Stops with an error at the first check that fails.
+# =============================================================================
 if (!exists("read_nimble")) library(parallelobserver)
+# Read a file of tests/fixtures as one text (works from the package folder
+# and from tests/). name: the file name; p: its path.
 fixture <- function(name) {
   p <- file.path("tests", "fixtures", name)
   if (!file.exists(p)) p <- file.path("fixtures", name)
   paste(readLines(p, warn = FALSE), collapse = "\n")
 }
 
+# ruler: the first line of nimble's progress bar
+# r: a reader's result (phase, bars); txt: a made-up piece of log;
+# ev: the [observer] events found
 ruler <- "|-------------|-------------|-------------|-------------|"
 
 ## real nimble 1.4.1 log: 10 bars, all 55 marks, labels from runMCMC

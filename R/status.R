@@ -1,9 +1,32 @@
+# =============================================================================
+# status.R - the status of a run (progress, time left, watchdog checks)
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # Status of a run: progress per worker, time left, and the watchdog checks.
 #
 # The logs carry no time stamps for the progress marks, so timing comes from
 # watching: the monitor remembers when it first saw each bar and when the
 # number of marks last changed ("state", saved in monitor_state.rds so a
 # reopened window or another R session can use it).
+#
+# Words used here:
+#   bar     one progress bar in a worker log (one chain, or one phase of a
+#           chain such as warmup)
+#   marks   how far a bar has got (e.g. the "-" of nimble's bar, or the
+#           iteration of rstan)
+#   state   the monitor's memory (see new_state(), new_worker_state())
+#
+# What is inside:
+#   run_status()          the status of a run (exported)
+#   isFALSE_vec(), isTRUE_vec()   TRUE/FALSE tests for vectors with NAs
+#   worker_memory()       the monitor's memory of one worker
+#   empty_workers()       the per-worker table with no rows
+#   new_state(), new_worker_state()   a fresh monitor memory
+#   worker_chain_ids()    the run's chain numbers of one worker
+#   relabel_chains()      "chain 1" -> the run's chain number
+# =============================================================================
 
 #' Current status of a monitored run
 #'
@@ -18,20 +41,37 @@
 #'   the workers' messages (see [monitored_cluster()]), e.g.
 #'   `run_status(log_dir, show_notes = TRUE, max_messages = Inf)`.
 #' @return An object of class `observer_status`; print it to see the screen.
+#'   It is a list with, among others: `state` ("running", "done", "error",
+#'   "interrupted" or "stopped"), `workers` (one row per worker: phase,
+#'   progress, time left, stalled, ...), `overall` (0 to 1), `left_secs`
+#'   (estimated seconds left), `alerts` (watchdog warnings), `errors` and
+#'   `sampler_messages`.
+#' @examples
+#' \dontrun{
+#' s <- run_status("monitor_logs/set1")
+#' s                       # prints the same screen as the monitor window
+#' s$workers               # the per-worker table
+#' run_status("monitor_logs/set1", show_notes = TRUE, max_messages = Inf)
+#' }
 #' @export
 run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes = TRUE,
                        show_notes = NULL, max_messages = NULL) {
+  # info: the run's settings (run_info.dcf), with the overrides applied
   info <- read_run_info(log_dir)
   if (!is.null(show_notes) || !is.null(max_messages)) {
     check_message_settings(show_notes %||% FALSE, max_messages %||% 30)
     if (!is.null(show_notes)) info$show_notes <- show_notes
     if (!is.null(max_messages)) info$max_messages <- max_messages
   }
+  # state: the monitor's memory; read from monitor_state.rds when not given
   if (is.null(state)) {
     f <- file.path(log_dir, "monitor_state.rds")
     state <- if (file.exists(f)) tryCatch(readRDS(f), error = function(e) NULL) else NULL
   }
   if (is.null(state)) state <- new_state(info)
+  # reader: turns a worker log into bars (readers.R)
+  # stall_secs: no progress for this long counts as "may be stuck"
+  # B: number of bars each worker will show (NA: unknown)
   reader <- get_reader(info$engine)
   stall_secs <- info$stall_minutes * 60
   B <- info$bars_per_worker
@@ -44,6 +84,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   # Workers started later by a sampler package (monitored_run): their
   # number is the number of logs so far, their process ids are read from
   # the first line of each log (kept in the monitor's memory).
+  # dynamic: TRUE for such workers; logs: the worker logs found so far
   dynamic <- identical(info$dynamic_workers, "TRUE")
   if (dynamic) {
     logs <- list.files(log_dir, pattern = "^worker_[0-9]+\\.log$")
@@ -56,9 +97,13 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
 
   # Order matters: processes and end markers first, logs last. Then a run
   # that is marked done is always shown with its complete logs.
+  # main_alive / worker_alive: TRUE, FALSE, or NA (not checked / unknown)
   main_alive <- NA
   worker_alive <- rep(NA, n_workers)
   if (check_processes) {
+    # no_name(x): TRUE when no program name is known (then look up by pid)
+    # wp: the workers' process ids; tab: the running processes (process.R)
+    # known: workers whose process id is known
     no_name <- function(x) is.na(x) || !nzchar(x %||% "")
     wp <- info$worker_pids
     tab <- process_table(names = c(info$main_name, info$worker_name),
@@ -74,6 +119,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
       }
     }
   }
+  # done / err / intr: the end markers (NULL when not there)
   done <- read_marker(log_dir, "done")
   err <- read_marker(log_dir, "error")
   intr <- read_marker(log_dir, "interrupted")
@@ -84,15 +130,19 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     intr <- read_marker(log_dir, "interrupted")
   }
 
+  # workers: one row per worker (filled below)
+  # events: the [observer] lines of all logs (errors, warnings, ...)
   workers <- vector("list", n_workers)
   events <- list()
   sampler_msgs <- list()   # the sampler's own notes / warnings (e.g. nimble's [Note])
   for (k in seq_len(n_workers)) {
+    # ws: the monitor's memory of worker k; text: its whole log
     ws <- worker_memory(state, k) %||% new_worker_state()
     text <- read_text(worker_log_file(log_dir, k))
     if (is.null(text)) {
       text <- ws$last_text %||% ""      # could not read now: use last version
     } else {
+      # size: the log's size; a change means the worker is still writing
       size <- nchar(text, type = "bytes")
       if (!identical(size, ws$log_size)) {
         ws$log_size <- size
@@ -100,10 +150,13 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
       }
       ws$last_text <- text
       if (is.null(ws$pid)) {
+        # pid: the worker's process id from the log's first [observer] line
         pid <- regmatches(text, regexec("\\[observer\\] [^\n]* pid ([0-9]+) log started", text))[[1]]
         if (length(pid)) ws$pid <- as.integer(pid[2])
       }
     }
+    # ev: this worker's [observer] events; parsed: the reader's result
+    # (phase, bars, note, messages)
     ev <- observer_events(text)
     if (nrow(ev)) events[[length(events) + 1]] <- cbind(worker = k, ev)
     parsed <- tryCatch(reader(strip_observer_lines(text)),
@@ -116,6 +169,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
       sampler_msgs[[length(sampler_msgs) + 1]] <-
         data.frame(worker = k, type = msgs$type, message = msgs$message, stringsAsFactors = FALSE)
     }
+    # bars: all bars seen in the log; nb: how many; cur: the latest one
     bars <- parsed$bars
     nb <- nrow(bars)
     cur <- if (nb) bars[nb, ] else NULL
@@ -141,6 +195,8 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     ws$seen_before <- TRUE
 
     # progress and time left
+    # marks / total: how far the current bar is, out of how many
+    # cur_done: the current bar is complete
     marks <- if (is.null(cur)) 0L else cur$marks
     total <- if (is.null(cur)) NA_integer_ else cur$total
     cur_done <- !is.null(cur) && cur$done
@@ -153,6 +209,8 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
           (marks - ws$first_obs_marks)
       }
     }
+    # since_mark: seconds since the last progress; left_bar: seconds left
+    # in the current bar
     since_mark <- as.numeric(difftime(now, ws$last_mark_time %||% now, units = "secs"))
     left_bar <- if (cur_done) 0 else if (!is.na(rate)) {
       max(0, (total - marks) * rate - since_mark)
@@ -160,9 +218,12 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
       # new bar, no speed yet: assume it takes as long as the earlier ones
       max(0, mean(ws$bar_durations) - as.numeric(difftime(now, ws$bar_start, units = "secs")))
     } else NA_real_
+    # n_done: finished bars; bar_secs: seconds one bar takes (estimate)
     n_done <- sum(bars$done)
     bar_secs <- if (length(ws$bar_durations)) mean(ws$bar_durations) else
       if (!is.na(rate)) rate * total else NA_real_
+    # frac: this worker's progress (0 to 1); bars_left: bars not started;
+    # left: seconds left for this worker
     if (!is.na(B) && B > 0) {
       frac <- min(1, (n_done + if (!is.null(cur) && !cur_done) marks / total else 0) / B)
       bars_left <- max(0, B - n_done - if (!is.null(cur) && !cur_done) 1 else 0)
@@ -207,8 +268,10 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   # (dynamic) end normally when it finishes, so only count unfinished ones.
   workers$gone <- isFALSE_vec(worker_alive) &
     (!dynamic | workers$phase %in% c("sampling", "preparing"))
+  # errors: the ERROR events of all workers
   errors <- events[events$type == "ERROR", , drop = FALSE]
   # a worker with an error that is not sampling any more has stopped because of it
+  # all_finished: every bar of the run is done
   all_finished <- n_workers > 0 &&
     if (!is.na(Tb)) sum(workers$bars_done) >= Tb else !is.na(B) && all(workers$bars_done >= B)
   workers$failed <- workers$worker %in% errors$worker & workers$phase != "sampling" &
@@ -216,6 +279,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
 
   # error wins over interrupted, and both win over done (the cluster is
   # still stopped after an error or after pressing Stop)
+  # run_state: "error", "interrupted", "done", "stopped" or "running"
   if (!is.null(err)) {
     run_state <- "error"
     state$end_time <- state$end_time %||% err$time
@@ -236,6 +300,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   # where no progress bar was seen (e.g. nimble prints none for short runs,
   # or a run so quick that no update caught the bar): every worker that
   # took part and had no error is shown as finished.
+  # fin: the workers shown as finished
   if (run_state == "done" && n_workers > 0) {
     fin <- workers$phase != "starting" & !workers$worker %in% errors$worker
     workers$fraction[fin] <- 1
@@ -245,12 +310,15 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     if (all(fin | workers$phase == "starting")) all_finished <- TRUE
   }
 
+  # overall: the whole run's progress (0 to 1); left_all: seconds left for
+  # the whole run (NA: unknown or finished)
   running <- run_state == "running"
   if (run_state == "done" && all_finished) {
     overall <- 1
     left_all <- NA_real_
   } else if (!is.na(Tb) && Tb > 0) {
     # whole run: finished bars plus the running parts, out of bars_total
+    # busy: workers in a bar right now; not_started: bars nobody began yet
     busy <- workers$phase == "sampling"
     overall <- min(1, (sum(workers$bars_done) + sum(workers$fraction[busy])) / Tb)
     not_started <- max(0, Tb - sum(workers$bar))
@@ -265,9 +333,11 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     left_all <- if (running && n_workers > 0 && !all_finished && all(!is.na(workers$left_secs[workers$fraction < 1])))
       max(c(0, workers$left_secs), na.rm = TRUE) else NA_real_
   }
+  # last_change: the last time any worker log changed
   last_change <- suppressWarnings(max(workers$last_log_change, na.rm = TRUE))
   if (!is.finite(last_change)) last_change <- as.POSIXct(NA)
 
+  # alerts: the watchdog's warnings, shown at the top of the screen
   alerts <- character(0)
   if (run_state == "stopped") {
     alerts <- c(alerts, sprintf("Main R session is gone: run stopped at %d%% (noticed %s).",
@@ -279,6 +349,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
                                 round(100 * overall), intr$message),
                 "Workers may keep computing their current chain until it ends or this R session is closed.")
   }
+  # dead: workers whose process is gone while they still had work
   dead <- which(workers$gone)
   if (run_state == "running" && length(dead)) {
     alerts <- c(alerts, sprintf("Worker %s stopped (process gone).", paste(dead, collapse = ", ")))
@@ -300,14 +371,19 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
             class = "observer_status")
 }
 
+# TRUE where x is FALSE (isFALSE_vec) or TRUE (isTRUE_vec); NA counts as
+# neither. x: logical vector, may contain NA.
 isFALSE_vec <- function(x) !is.na(x) & !x
 isTRUE_vec <- function(x) !is.na(x) & x
 
 # The monitor's memory for worker k (NULL if there is none yet)
+# state: the monitor's memory (new_state()); k: worker number
 worker_memory <- function(state, k) {
   if (k <= length(state$workers)) state$workers[[k]] else NULL
 }
 
+# The per-worker table of run_status() with no rows (a run with no workers
+# yet), so the columns are always the same.
 empty_workers <- function() {
   data.frame(worker = integer(0), label = character(0), phase = character(0),
              note = character(0),
@@ -318,11 +394,32 @@ empty_workers <- function() {
              last_log_change = as.POSIXct(character(0)), stringsAsFactors = FALSE)
 }
 
+# A fresh monitor memory for a run. info: the run's settings.
+#   run_name     the run's name
+#   workers      one memory per worker (new_worker_state())
+#   worker_name  program name of the workers (dynamic workers, see above)
+#   end_time     when the run ended (NULL while running)
+#   notified     which notifications were already sent (monitor.R)
+#   last_update  time of the last run_status()
 new_state <- function(info) {
   list(run_name = info$run_name, workers = list(), worker_name = NULL,
        end_time = NULL, notified = character(0), last_update = NULL)
 }
 
+# A fresh memory for one worker:
+#   n_bars           bars seen so far
+#   bar_start        when the current bar was first seen
+#   start_exact      the bar was seen at (almost) 0 marks, so bar_start is
+#                    its real start
+#   first_obs_time,  when / at how many marks the current bar was first
+#   first_obs_marks  seen
+#   last_marks,      marks at the last change, and when that was
+#   last_mark_time
+#   log_size,        the log's size, and when it last changed
+#   log_change_time
+#   bar_durations    seconds each finished bar took
+#   seen_before      the worker was looked at before
+#   pid              the worker's process id (from its log)
 new_worker_state <- function() {
   list(n_bars = 0L, bar_start = as.POSIXct(NA), start_exact = FALSE,
        first_obs_time = as.POSIXct(NA), first_obs_marks = 0L,
@@ -334,6 +431,7 @@ new_worker_state <- function() {
 # The run's chain numbers of one worker, from the line nimbleMCMC_parallel()
 # writes at the start of each worker log ("[observer] this worker runs chain 2"
 # or "... runs chains 1, 3"); NULL when there is none (the user's own code)
+# text: the worker's whole log. m: the matched line part; ids: the numbers.
 worker_chain_ids <- function(text) {
   m <- regmatches(text, regexpr("this worker runs chains? [0-9][0-9, ]*", text))
   if (!length(m)) return(NULL)
@@ -345,6 +443,8 @@ worker_chain_ids <- function(text) {
 # one sampler call in one worker from 1 (nimble's runMCMC(): every worker says
 # "chain 1"). With the worker's chain numbers known (chain_ids), "chain k"
 # becomes "chain <k-th of them>"; without, the reader's result is unchanged
+# parsed: the reader's result; chain_ids: from worker_chain_ids().
+# fix(x): relabels a character vector; m: the matches; k: the reader's number
 relabel_chains <- function(parsed, chain_ids) {
   if (is.null(chain_ids)) return(parsed)
   fix <- function(x) {

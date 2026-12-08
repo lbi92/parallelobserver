@@ -1,3 +1,9 @@
+# =============================================================================
+# test_stop_markers.R - test: how a run ends (done / interrupted)
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # How a run ends, with real worker processes (no nimble, no window):
 #   Rscript dev/test_stop_markers.R
 # 1. stopCluster() while a bar is still running   -> "interrupted"
@@ -6,8 +12,17 @@
 # 4. run_with_monitor() and the Stop button       -> "interrupted"
 #    (an "interrupt" condition is signalled, as Esc / the Stop button do)
 # 5. run_with_monitor() normal end                -> "done"
+# Starts 2 or 3 worker processes per case; they are stopped at its end.
+# =============================================================================
 pkgload::load_all(".", quiet = TRUE, export_all = TRUE)
 library(parallel)
+# ruler: the first line of nimble's progress bar
+# new_dir(): a new, unique log folder in the temporary folder
+# marker(d): which end markers folder d has, e.g. "done" or "interrupted"
+# bar(marks, close): prints a nimble-style bar with `marks` marks, closed
+#   ("|" at the end) or not
+# d: the log folder of each case; cl: its cluster; res: the result;
+# interrupt: the condition Esc / the Stop button raise; s: the status
 ruler <- "|-------------|-------------|-------------|-------------|"
 new_dir <- function() file.path(tempdir(), paste0("po_stop_", paste(sample(letters, 8), collapse = "")))
 marker <- function(d) paste(c("done", "error", "interrupted")[

@@ -1,3 +1,9 @@
+# =============================================================================
+# scenario.R - test runs with nimble and monitored_cluster()
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # Test runs with a tiny nimble model, 3 chains, 2 chunks per chain.
 #
 #   Rscript dev/scenarios/scenario.R <case> [out_dir] [n_iter per chunk]
@@ -17,7 +23,13 @@
 #
 # Can also be sourced from an interactive session (e.g. RStudio) after
 # setting `case` (and optionally `out_dir`, `n_iter`) first.
-
+#
+# What is inside: settings, then the user code (run_chain(), the cluster,
+# the run). Opens the monitor window. Logs go to dev/scenarios/out/<case>
+# (ignored by git).
+# =============================================================================
+# args: the command line; case / out_dir / n_iter: see above
+# log_dir: this case's log folder (emptied first)
 args <- commandArgs(trailingOnly = TRUE)
 if (!exists("case")) case <- if (length(args)) args[1] else "normal"
 if (!exists("out_dir")) out_dir <- if (length(args) > 1) args[2] else file.path("dev", "scenarios", "out")
@@ -32,6 +44,11 @@ unlink(log_dir, recursive = TRUE)
 
 ## ---- user code ---------------------------------------------------------
 library(parallel)
+# Run one chain on a worker: build and compile a tiny model, then sample
+# two chunks of n_iter iterations. chain: the chain number (also its seed);
+# fail_chain: the chain that stops with an error after compiling (0: none).
+# m / cm: the model and its compiled version; mcmc / cmcmc: the MCMC and
+# its compiled version. Returns the mean of mu.
 run_chain <- function(chain, n_iter, fail_chain) {
   library(nimble)
   set.seed(chain)
@@ -56,6 +73,8 @@ note_to_file <- function(event) {
       file = file.path(event$log_dir, "notifications.txt"), append = TRUE)
 }
 environment(note_to_file) <- globalenv()
+# use_notify: send notifications in this case; fail_chain: see run_chain()
+# cl: the monitored cluster; res: the chains' results
 use_notify <- case %in% c("worker_error", "foreach_error", "stall")
 fail_chain <- if (case %in% c("worker_error", "foreach_error")) 2 else 0
 

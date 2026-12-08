@@ -1,3 +1,9 @@
+# =============================================================================
+# test_readers_stan_jags.R - tests: the rstan and JAGS readers
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # Readers for rstan and rjags / jagsUI. Fixtures are real worker logs:
 #   stan_two_chains.log  rstan 2.32.7, one worker that ran chains 2 and 3
 #   jags_two_chains.log  jagsUI 1.6.3 parallel, one worker that ran 2 chains
@@ -5,13 +11,28 @@
 #   jags_adapt.log       rjags 4-17 with adaptation, burn-in and sampling
 #                        (run like jagsUI: inside capture.output)
 # Run with dev/run_unit_tests.R
+#
+# What is inside:
+#   Stan: read_stan() on the whole log and on the log cut at several points
+#   (during a chain, between chains, before the first iteration), a second
+#   sampling() call, lines without "Chain k:", Windows line ends
+#   JAGS: read_jags() on the whole log and cut at several points; the
+#   adaptation bar ("+") is a note, not a counted bar
+#   [observer] lines in the middle of a bar
+#
+# Stops with an error at the first check that fails.
+# =============================================================================
 if (!exists("read_stan")) library(parallelobserver)
+# Read a file of tests/fixtures as one text (works from the package folder
+# and from tests/). name: the file name; p: its path.
 fixture <- function(name) {
   p <- file.path("tests", "fixtures", name)
   if (!file.exists(p)) p <- file.path("fixtures", name)
   readChar(p, file.size(p), useBytes = TRUE)
 }
 # text up to (and including) the first line that contains `pattern`
+# (a log as it looked at that moment). pos: where pattern starts; end:
+# the end of that line, counted from pos.
 cut_after <- function(text, pattern) {
   pos <- regexpr(pattern, text, fixed = TRUE)
   stopifnot(pos > 0)
@@ -20,6 +41,7 @@ cut_after <- function(text, pattern) {
 }
 
 ## ---- Stan ------------------------------------------------------------------
+# stan: the Stan log without [observer] lines; r: a reader's result
 stan <- strip_observer_lines(fixture("stan_two_chains.log"))
 r <- read_stan(stan)
 stopifnot(r$phase == "between", nrow(r$bars) == 2,
@@ -59,12 +81,15 @@ r <- read_stan(gsub("\n", "\r\n", cut_after(stan, "Chain 2: Iteration: 10001")))
 stopifnot(r$bars$marks == 10001)
 
 ## ---- JAGS ------------------------------------------------------------------
+# jags: the JAGS log without [observer] lines
 jags <- strip_observer_lines(fixture("jags_two_chains.log"))
 r <- read_jags(jags)
 stopifnot(r$phase == "between", nrow(r$bars) == 4, all(r$bars$done),
           all(r$bars$total == 100), all(r$bars$marks == 100))
 
 # during the third bar (burn-in of the second chain): cut after a "| 40%"
+# pieces: the log split at each "\r" (each redraw of the bar);
+# at40: the pieces where a bar is at 40%
 pieces <- strsplit(jags, "\r", fixed = TRUE)[[1]]
 at40 <- which(grepl("\\|  40%", pieces))
 stopifnot(length(at40) == 4)
@@ -78,6 +103,9 @@ r <- read_jags("Compiling model graph\n   Resolving undeclared variables\n")
 stopifnot(r$phase == "preparing", nrow(r$bars) == 0)
 
 # with adaptation: the "+" bar is a note, not a counted bar
+# adapt: the log with adaptation; plus40 / plus100: adaptation bar at 40% /
+# 100%; zero: bars at 0%; star100 / star40: "*" bars at 100% / 40%;
+# next0: the next bar's 0% after the first finished bar
 adapt <- fixture("jags_adapt.log")
 r <- read_jags(adapt)
 stopifnot(r$phase == "between", nrow(r$bars) == 2, all(r$bars$done))

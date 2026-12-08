@@ -1,3 +1,9 @@
+# =============================================================================
+# run_info.R - the files in a run's log folder
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # Files in the log folder
 #
 #   run_info.dcf      written once by the main session: who/what/when
@@ -6,11 +12,25 @@
 #   interrupted       (interrupted = stopped before the chains finished)
 #   notify.rds        optional notification function (see notify_popup())
 #   monitor_state.rds the monitor's own memory (progress history)
-#   status.txt        the monitor's latest screen as plain text
+#   status.txt        the monitor's latest screen as plain text (with all
+#                     messages)
+#   (monitored_run() also writes worker_setup.rds and the folder slots/,
+#   see worker_setup.R; on a Mac the monitor's window runs
+#   monitor.command, see monitor_unix.R)
 #
-# Everything is plain text (except the two .rds files) so people can look
+# Everything is plain text (except the .rds files) so people can look
 # at it with any editor.
+#
+# What is inside:
+#   run_info_file(), worker_log_file(), marker_file()   the file paths
+#   write_run_info(), read_run_info()   the run's settings
+#   write_marker(), read_marker()       the end markers
+#   read_text()                         read a whole log
+#   %||%                                "a, or b when a is NULL"
+# =============================================================================
 
+# Paths of the files. log_dir: the run's log folder; k: worker number;
+# what: "done", "error" or "interrupted".
 run_info_file <- function(log_dir) file.path(log_dir, "run_info.dcf")
 worker_log_file <- function(log_dir, k) file.path(log_dir, sprintf("worker_%d.log", k))
 marker_file <- function(log_dir, what) {
@@ -18,20 +38,29 @@ marker_file <- function(log_dir, what) {
   file.path(log_dir, what)
 }
 
+# Write the run's settings to run_info.dcf (a plain text file of
+# "field: value" lines, R's DCF format). info: named list (new_run_info()).
+# Returns info (invisibly).
 write_run_info <- function(log_dir, info) {
-  # one value per field; vectors are stored space separated
+  # one value per field; vectors are stored space separated (vals)
   vals <- lapply(info, function(x) paste(as.character(x), collapse = " "))
   write.dcf(as.data.frame(vals, stringsAsFactors = FALSE, optional = TRUE),
             run_info_file(log_dir))
   invisible(info)
 }
 
+# Read run_info.dcf back, with the right types (numbers, process ids, time,
+# TRUE/FALSE). Settings that runs of older versions did not write get their
+# defaults. Returns a named list.
 read_run_info <- function(log_dir) {
+  # f: the file; d: its content as a matrix; info: one field per element
+  # ("NA" -> NA)
   f <- run_info_file(log_dir)
   if (!file.exists(f)) stop("No run_info.dcf in ", log_dir, call. = FALSE)
   d <- read.dcf(f, all = TRUE)
   info <- as.list(d[1, , drop = TRUE])
   info <- lapply(info, function(x) if (identical(x, "NA")) NA_character_ else x)
+  # num(x): space separated numbers -> integer vector (empty -> none)
   num <- function(x) if (is.null(x) || !nzchar(x)) integer(0) else as.integer(strsplit(x, " ")[[1]])
   info$n_workers      <- as.integer(info$n_workers)
   info$main_pid       <- as.integer(info$main_pid)
@@ -39,19 +68,22 @@ read_run_info <- function(log_dir) {
   info$monitor_pid    <- num(info$monitor_pid)
   info$refresh        <- as.numeric(info$refresh)
   info$stall_minutes  <- as.numeric(info$stall_minutes)
+  # count(x): a bar count, NA when not given
   count <- function(x) if (is.null(x) || is.na(x) || x %in% c("", "NA")) NA_integer_ else as.integer(x)
   info$bars_per_worker <- count(info$bars_per_worker)
   info$bars_total     <- count(info$bars_total)
   info$start_time     <- as.POSIXct(info$start_time, tz = "")
   # message settings (runs from older versions have none: the defaults)
+  # mm: max_messages as a number
   info$show_notes     <- identical(info$show_notes, "TRUE")
   mm <- suppressWarnings(as.numeric(info$max_messages %||% NA))
   info$max_messages   <- if (length(mm) == 1 && !is.na(mm) && mm >= 0) mm else 30
   info
 }
 
-# Small helper: write a marker file (done / error) with a time stamp and an
-# optional message. Never fails: a problem here must not stop the user's run.
+# Small helper: write a marker file (done / error / interrupted) with a
+# time stamp and an optional message. Never fails: a problem here must not
+# stop the user's run. Returns TRUE if it was written.
 write_marker <- function(log_dir, what, message = "") {
   tryCatch({
     writeLines(c(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), message),
@@ -60,7 +92,10 @@ write_marker <- function(log_dir, what, message = "") {
   }, error = function(e) FALSE, warning = function(w) FALSE)
 }
 
+# Read a marker file. Returns list(time, message), or NULL when there is
+# no such marker.
 read_marker <- function(log_dir, what) {
+  # f: the file; x: its lines (1: time, the rest: the message)
   f <- marker_file(log_dir, what)
   if (!file.exists(f)) return(NULL)
   x <- tryCatch(readLines(f, warn = FALSE), error = function(e) character(0))
@@ -70,12 +105,15 @@ read_marker <- function(log_dir, what) {
 
 # Read a whole text file; NULL if it can't be read right now (another
 # process or a virus scanner may hold it for a moment - try next cycle).
+# A file that does not exist (yet) gives "".
 read_text <- function(f) {
   if (!file.exists(f)) return("")
   tryCatch({
+    # n: the file's size in bytes
     n <- file.size(f)
     if (is.na(n) || n == 0) "" else readChar(f, n, useBytes = TRUE)
   }, error = function(e) NULL, warning = function(w) NULL)
 }
 
+# a %||% b: a, or b when a is NULL (used for settings that may be missing).
 `%||%` <- function(a, b) if (is.null(a)) b else a

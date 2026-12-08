@@ -1,3 +1,9 @@
+# =============================================================================
+# test_nimble_parallel.R - test: nimbleMCMC_parallel() against nimble itself
+# =============================================================================
+# Created: 2026-12-08
+# Author:  Lukas Bierhoff
+#
 # nimbleMCMC_parallel() against nimble's own nimbleMCMC() / runMCMC(), with
 # real nimble models (compiles; a few minutes). Opens no monitor window.
 #   Rscript dev/test_nimble_parallel.R            (from the package folder)
@@ -7,9 +13,21 @@
 # nchains = 1, more chains than workers, monitors2 / thin2 / mean via ...,
 # worker_setup, and the error cases (WAIC monitors, missing function), and
 # that no worker processes are left behind.
+#
+# What is inside: helpers (say, ok, log_for, workers_gone,
+# fresh_nimbleMCMC, strip), a small model with the user's own nimbleFunctions,
+# then cases 1 to 8 (each "##" block). Prints PASS / FAIL per check and a
+# summary at the end. Needs nimble, coda and pkgload, and a C++ compiler.
+# =============================================================================
 suppressPackageStartupMessages({ library(nimble); library(parallel) })
 pkgload::load_all(".", quiet = TRUE, export_all = TRUE)
 nimbleOptions(verbose = FALSE)
+# t0: when the test started
+# say(...): print a line with the time
+# ok(cond, what): print PASS / FAIL for one check (what: its description);
+#   a failure is added to `failures` (the list printed at the end)
+# base_log: folder of all log folders; log_for(name): the log folder of a case
+# workers_gone(name): TRUE when none of the case's worker processes is alive
 t0 <- Sys.time()
 say <- function(...) cat(format(Sys.time(), "%H:%M:%S"), ..., "\n")
 ok <- function(cond, what) {
@@ -25,6 +43,9 @@ workers_gone <- function(name) {
 }
 
 ## --- the user's own things -----------------------------------------------------
+# nf_file: a file with the user's own nimbleFunctions, sourced here as a
+# user would: sd_of (used inside dmynorm), dmynorm / rmynorm (a
+# distribution) and my_RW (a sampler)
 nf_file <- file.path(tempdir(), "po_my_nimble_functions.R")
 writeLines(c(
 'sd_of <- nimbleFunction(run = function(s = double(0)) { returnType(double(0)); return(s * 1) })',
@@ -68,6 +89,11 @@ code <- nimbleCode({
   }
   for (i in 1:N) y[i] ~ dmynorm(mu, sigma)
 })
+# code: the model (y ~ dmynorm, with a switch); constants / data: its data
+# inits4: inits for 4 chains; mu_start / inits_fun: an inits function that
+#   uses another function of the user
+# configure(conf): puts the own sampler my_RW on mu
+# niter / nburnin: the length of each chain
 set.seed(1)
 constants <- list(N = 40)
 data <- list(y = rnorm(40, 2, 1.5))
@@ -82,6 +108,8 @@ niter <- 3000; nburnin <- 1000
 # The nimbleMCMC() references run in a fresh R process each: in a session
 # that has already compiled models (cases 1, 2, ...) nimbleMCMC() itself
 # returned a few NA values in testing, which a fresh session does not.
+# fresh_nimbleMCMC(...): nimbleMCMC() with these arguments in a new worker
+# process (args: the arguments; cl: that process)
 fresh_nimbleMCMC <- function(...) {
   args <- list(...)
   cl <- makeCluster(1); on.exit(stopCluster(cl))
@@ -93,10 +121,16 @@ fresh_nimbleMCMC <- function(...) {
     do.call(nimbleMCMC, c(args, progressBar = FALSE), quote = TRUE)
   }, nf_file, args, use_sigma_prior, mu_start, inits_fun)[[1]]
 }
+# strip(x): the chains as plain matrices without names (to compare
+# results that differ only in their form)
 strip <- function(x) { if (coda::is.mcmc.list(x)) x <- lapply(x, as.matrix); lapply(x, unname) }
 
 ## 1: own sampler (configure), 4 chains on 2 workers, coda + summary + WAIC +
 ##    monitors2 / thin2 / mean (via ...) -> against nimble's steps run serially
+# p1..p8: results of nimbleMCMC_parallel(); r1..r4: nimble's own results
+# (m / conf / cm / cmc: the model and MCMC built by hand for case 1;
+# w1: its WAIC); st / st8: the monitor's status; e4 / e5 / e6: an empty
+# user environment, and error messages; txt8: the status screen
 say("case 1: configure, 4 chains / 2 workers, summary, WAIC, monitors2, mean")
 p1 <- nimbleMCMC_parallel(code, constants, data, inits = inits4, monitors = c("mu", "sigma"),
                           niter = niter, nburnin = nburnin, thin = 2, nchains = 4,

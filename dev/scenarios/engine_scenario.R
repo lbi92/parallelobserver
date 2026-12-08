@@ -1,3 +1,9 @@
+# =============================================================================
+# engine_scenario.R - test runs with rstan, jagsUI and R2jags
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # Test runs for samplers that start their own workers (rstan, jagsUI, R2jags).
 #
 #   Rscript dev/scenarios/engine_scenario.R <case> [out_dir] [size]
@@ -15,7 +21,14 @@
 #
 # Can also be sourced from an interactive session (e.g. RStudio) after
 # setting `case` (and optionally `out_dir`, `size`) first.
-
+#
+# What is inside: settings, simulated data for a logistic regression, then
+# one user code block per sampler package. Opens the monitor window. Logs go
+# to dev/scenarios/out/<case> (ignored by git). Needs the sampler package of
+# the case (and JAGS itself for the JAGS cases).
+# =============================================================================
+# args: the command line; case / out_dir / size: see above
+# log_dir: this case's log folder (emptied first)
 args <- commandArgs(trailingOnly = TRUE)
 if (!exists("case")) case <- if (length(args)) args[1] else "jags_normal"
 if (!exists("out_dir")) out_dir <- if (length(args) > 1) args[2] else file.path("dev", "scenarios", "out")
@@ -35,6 +48,9 @@ note_to_file <- function(event) {
 }
 environment(note_to_file) <- globalenv()
 
+# N: number of data points; x / y: simulated data (y is 0 or 1)
+# model_file: the JAGS model; jdata: the data for JAGS
+# out / fit: the sampler's result; inits: initial values
 set.seed(1)
 N <- 1000
 x <- rnorm(N)

@@ -1,7 +1,25 @@
+# =============================================================================
+# test_nimble_parallel_parts.R - tests: the parts of nimbleMCMC_parallel()
+# =============================================================================
+# Created: 2026-12-08
+# Author:  Lukas Bierhoff
+#
 # The parts of nimbleMCMC_parallel() that need no worker processes and no
 # compiling: chains per worker, seeds, putting results together, finding
 # what the workers need, and re-defining nimbleFunctions from their parts.
 # (The full function against nimbleMCMC(): dev/test_nimble_parallel.R.)
+#
+# What is inside (each "##" block is one group of checks):
+#   split_chains(), chain_seeds(), choose_ncores()
+#   combine_chain_results(), assemble_nimble_result()
+#   code_names(), collect_worker_objects(), find_user_object(),
+#   explain_worker_error()
+#   capturing nimbleFunctions and defining them again (needs nimble;
+#   skipped when nimble is not installed)
+#
+# Run with dev/run_unit_tests.R (or source() after loading the package).
+# Stops with an error at the first check that fails.
+# =============================================================================
 if (!exists("split_chains")) library(parallelobserver)
 
 ## chains per worker, seeds, number of workers
@@ -15,6 +33,9 @@ stopifnot(choose_ncores(2, 4) == 2L, choose_ncores(8, 3) == 3L, choose_ncores(NU
           choose_ncores(NULL, 100) >= 1L)
 
 ## results of the workers back in chain order, in runMCMC()'s form
+# mk(): a small samples matrix (2 x 2, columns a and b) filled with v
+# out: what two workers send back; ch: those put together in chain order;
+# r / one: the result in runMCMC()'s form
 mk <- function(v) matrix(v, 2, 2, dimnames = list(NULL, c("a", "b")))
 out <- list(list(chains = c(1L, 3L), samples = list(mk(1), mk(3)), samples2 = NULL, derived = NULL),
             list(chains = 2L, samples = list(mk(2)), samples2 = NULL, derived = NULL))
@@ -39,11 +60,14 @@ if (requireNamespace("nimble", quietly = TRUE) && requireNamespace("coda", quiet
 }
 
 ## names used in code and functions (symbols and strings)
+# nm: the names found
 nm <- code_names(quote({ x ~ dfoo(a, b); if (sw) y <- 1 }))
 stopifnot(all(c("dfoo", "a", "b", "sw", "x", "y") %in% nm))
 stopifnot("my_sampler" %in% code_names(function(conf) conf$addSampler("m", type = "my_sampler")))
 
 ## finding the objects the workers need
+# e: a fake user environment; f: what collect_worker_objects() found
+# (values, nimble_fns, unreadable)
 e <- new.env(parent = globalenv())
 e$sw <- TRUE; e$N <- 5; e$big <- 1:3; e$helper <- function() sw2; e$sw2 <- 2
 f <- collect_worker_objects(quote({ if (sw) for (i in 1:N) y[i] ~ dnorm(0, 1) }),
@@ -60,6 +84,9 @@ stopifnot(grepl("Hint", explain_worker_error("density function for dHN is not av
 ## nimbleFunctions: captured from their parts and defined again
 if (requireNamespace("nimble", quietly = TRUE)) {
   suppressPackageStartupMessages(library(nimble))
+  # ne: an environment with some user nimbleFunctions: a function used in
+  # another (helper_nf), a distribution (dfoo / rfoo), a sampler (samp) and
+  # a virtual class with one implementation (base_v / impl)
   ne <- new.env(parent = globalenv())
   evalq({
     helper_nf <- nimbleFunction(run = function(s = double(0)) { returnType(double(0)); return(s) })

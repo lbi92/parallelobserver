@@ -1,9 +1,32 @@
+# =============================================================================
+# test_messages.R - tests: the workers' messages, chain labels, short runs
+# =============================================================================
+# Created: 2026-12-08
+# Author:  Lukas Bierhoff
+#
 # nimble's notes and warnings in the monitor, and short runs without a
 # progress bar. Fake logs in the format nimble writes (taken from a real
 # run); no processes are started.
+#
+# What is inside (each "##" block is one group of checks):
+#   reading nimble's messages (nimble_messages())
+#   a short run without a progress bar
+#   chain labels: the run's chain numbers instead of nimble's "chain 1"
+#   the same message on several workers is shown once ("workers 1-4")
+#   show_notes / max_messages, stored with the run and overridden
+#   a run so short that no bar was seen is shown as finished
+#
+# Run with dev/run_unit_tests.R (or source() after loading the package).
+# Stops with an error at the first check that fails.
+# =============================================================================
 if (!exists("run_status")) library(parallelobserver)
 
+# ruler: the first line of nimble's progress bar
 ruler <- "|-------------|-------------|-------------|-------------|"
+# Make a fake log folder with a run_info.dcf (no processes, no logs yet).
+# n: number of workers; show_notes, max_messages: the run's message
+# settings (NULL: not stored, as in older versions); bars_total: bars of
+# the whole run (NA: unknown). Returns the folder (d).
 fake_run <- function(n, show_notes = NULL, max_messages = NULL, bars_total = NA) {
   d <- file.path(tempdir(), paste0("po_msg_", paste(sample(letters, 8), collapse = "")))
   dir.create(d)
@@ -17,12 +40,17 @@ fake_run <- function(n, show_notes = NULL, max_messages = NULL, bars_total = NA)
   write_run_info(d, info)
   d
 }
+# put(): write text txt as the whole log of worker k in folder d
 put <- function(d, k, txt) writeLines(txt, worker_log_file(d, k), sep = "")
+# at(): the time `min` minutes after the fake run's start
 at <- function(min) as.POSIXct("2026-12-08 10:00:00") + min * 60
+# head_lines(): the first lines a log of worker k has in a nimbleMCMC_parallel()
+# run (log started, "this worker runs chain k", an R warning)
 head_lines <- function(k) paste0(
   "[observer] 2026-12-08 10:00:01 worker ", k, " pid 1", k, " log started\n",
   "[observer] this worker runs chain ", k, "\n\n",
   "[observer] 2026-12-08 10:00:02 WARNING: package 'nimble' was built under R version 4.5.3\n")
+# model_lines: what nimble prints while building and compiling a model
 model_lines <- paste0(
   "Defining model\n",
   "  [Note] 'nspecies' is provided in 'constants' but not used in the model code and is being ignored.\n",
@@ -37,6 +65,7 @@ model_lines <- paste0(
   "  [Note] This may take a minute.\n")
 
 ## reading nimble's messages
+# m: the messages found (type and text); r: a reader's result
 m <- nimble_messages(paste0(model_lines,
   "Run-time warning: matrix used in call to nimEigen() has a complex eigenvalue\n",
   "Warning message:\npackage 'nimble' was built under R version 4.5.3\n"))
@@ -57,6 +86,8 @@ stopifnot(read_nimble(model_lines)$phase == "preparing")
 ## nimbleMCMC_parallel() gives the run's chain numbers of the worker
 ## (run_status() takes the [observer] lines out before the reader sees the
 ## text, so this is checked through run_status(), as the monitor uses it)
+# bar_of(): nimble's progress bar with n marks so far
+# d: the fake run's folder; s: its status; txt: the status screen as lines
 bar_of <- function(n) paste0(ruler, "\n|", strrep("-", n))
 d <- fake_run(4)
 put(d, 1, paste0(head_lines(1), model_lines, "running chain 1...\n", bar_of(10)))
@@ -96,6 +127,7 @@ stopifnot(sum(grepl("NOTE", format_status(run_status(d2, check_processes = FALSE
 stopifnot(!any(grepl("NOTE", format_status(run_status(d2, check_processes = FALSE, show_notes = FALSE),
                                            ascii = TRUE))))
 # a run from an older version (no settings stored): notes off, 30 messages
+# info: the run's settings as read back
 info <- read_run_info(d)
 stopifnot(identical(info$show_notes, FALSE), info$max_messages == 30)
 
@@ -107,6 +139,7 @@ stopifnot(any(grepl("workers 1, 3 .*only on 1 and 3", txt)))
 
 ## at most max_messages lines: errors first, then warnings, then the newest notes
 d <- fake_run(1, show_notes = TRUE, max_messages = 30)
+# notes: 40 nimble notes; msg_lines: the message lines on the screen
 notes <- paste0("  [Note] note number ", 1:40, "\n", collapse = "")
 put(d, 1, paste0(notes, "  [Warning] a warning\n",
                  "\n[observer] 2026-12-08 10:05:00 ERROR: boom\n"))
@@ -120,6 +153,7 @@ stopifnot(length(grep("^  worker 1 ", format_status(run_status(d, check_processe
 stopifnot(length(grep("^  worker 1 ", format_status(run_status(d, check_processes = FALSE, max_messages = 5),
                                                      ascii = TRUE), value = TRUE)) == 5)
 # long messages are cut on screen, not in the full text
+# long: a message of 300 characters
 long <- paste(rep("x", 300), collapse = "")
 put(d, 1, paste0("  [Warning] ", long, "\n"))
 s <- run_status(d, check_processes = FALSE)

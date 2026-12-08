@@ -1,7 +1,24 @@
+# =============================================================================
+# test_open_monitor.R - tests: where the monitor opens, and its command
+# =============================================================================
+# Created: 2026-12-08
+# Author:  Lukas Bierhoff
+#
 # Where the monitor opens (RStudio Terminal pane or own window) and the
 # command it runs. Nothing is opened: the openers are replaced by stand-ins.
+#
+# What is inside (each "##" block is one group of checks):
+#   open_monitor() with "auto", "rstudio", "window", "minimized"
+#   the option parallelobserver.window (window_mode())
+#   rstudio_terminal_available() outside RStudio
+#   monitor_command(): one line that cmd, PowerShell and Git Bash can run
+#
+# Run with dev/run_unit_tests.R (or source() after loading the package).
+# Stops with an error at the first check that fails.
+# =============================================================================
 if (!exists("open_monitor")) library(parallelobserver)
 
+# d: a fake log folder with a run_info.dcf
 d <- file.path(tempdir(), paste0("po_open_", paste(sample(letters, 8), collapse = "")))
 dir.create(d)
 write_run_info(d, list(run_name = "test", engine = "nimble", log_dir = d, n_workers = 1,
@@ -10,6 +27,12 @@ write_run_info(d, list(run_name = "test", engine = "nimble", log_dir = d, n_work
                        stall_minutes = 60, bars_per_worker = NA, notify_on = "",
                        code_dir = package_code_dir(), monitor_pid = ""))
 
+# opened: which stand-in openers were called, in order
+# fake_rstudio() / fake_window(): stand-ins for opening the RStudio
+# Terminal pane / an own window (they only note that they were called)
+# broken_rstudio(): a Terminal pane that fails
+# quiet(): run expr without its messages
+# r: what open_monitor() returns (where, pid); msg: the messages it gave
 opened <- character(0)
 fake_rstudio <- function(log_dir) { opened <<- c(opened, "rstudio"); "Terminal 1" }
 fake_window <- function(log_dir) { opened <<- c(opened, "window"); 1234L }
@@ -45,6 +68,7 @@ for (m in c("window", "minimized")) {
 }
 
 ## option values
+# old: the option's value before, set back at the end
 old <- options(parallelobserver.window = NULL)
 stopifnot(window_mode() == "auto")
 options(parallelobserver.window = "minimized"); stopifnot(window_mode() == "minimized")
@@ -57,6 +81,7 @@ if (!identical(Sys.getenv("RSTUDIO"), "1")) stopifnot(!rstudio_terminal_availabl
 
 ## the command: Rscript monitor_main.R <log_dir>, readable by cmd, PowerShell
 ## and Git Bash on Windows (no spaces, no backslashes, no quotes)
+# cmd: the command; words: its three words; long: the words as long paths
 cmd <- monitor_command(d)
 words <- strsplit(cmd, " ", fixed = TRUE)[[1]]
 # (on Windows the words are short 8.3 names; normalizePath() gives the long ones)
@@ -70,6 +95,7 @@ if (.Platform$OS.type == "windows") {
   stopifnot(!grepl("\\", cmd, fixed = TRUE), !grepl('"', cmd, fixed = TRUE))
   stopifnot(file.exists(words[1]), file.exists(words[2]), dir.exists(words[3]))
   # a folder with a space in its name still gives one word
+  # sp: a folder with a space; w: its word in a command
   sp <- file.path(tempdir(), "with space")
   dir.create(sp, showWarnings = FALSE)
   w <- command_word(sp)

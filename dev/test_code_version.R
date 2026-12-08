@@ -1,6 +1,22 @@
+# =============================================================================
+# test_code_version.R - test: outdated package code is noticed
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # Outdated code in the R session is noticed:
 #   Rscript dev/test_code_version.R
 # Works on a temporary copy of the package, so the real files are not touched.
+#
+# What is inside: a script in three steps (no functions):
+#   1. just loaded: no warning
+#   2. a code file changes on disk: warning in R and a note in the window
+#   3. after loading again: no warning
+# Starts one worker process per step (no window).
+# =============================================================================
+# copy: the temporary copy of the package
+# d1, d2: log folders; cl: a cluster; info: a run's settings
+# msg / w / note: the warning text (directly, as an R warning, in the window)
 copy <- file.path(tempdir(), "po_copy")
 unlink(copy, recursive = TRUE); dir.create(copy)
 file.copy(c("DESCRIPTION", "NAMESPACE", "R", "inst"), copy, recursive = TRUE)

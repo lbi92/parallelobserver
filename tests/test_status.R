@@ -1,8 +1,31 @@
+# =============================================================================
+# test_status.R - tests: run_status() on fake log folders
+# =============================================================================
+# Created: 2026-12-07
+# Author:  Lukas Bierhoff
+#
 # run_status() on a fake log folder: timing, time left, bars per worker,
 # errors, markers, and many workers. No processes are started.
+#
+# What is inside (each "##" block is one group of checks):
+#   progress and time left of 3 workers; a stalled worker
+#   errors in a log; the done / error / interrupted markers and which wins
+#   unfinished_workers(); a failed worker
+#   several bars per worker ("chunks"); 40 workers
+#   pids_alive(); a log that cannot be read
+#   workers started by a sampler package (monitored_run, bars_total)
+#   base64_encode()
+#
+# Run with dev/run_unit_tests.R (or source() after loading the package).
+# Stops with an error at the first check that fails.
+# =============================================================================
 if (!exists("run_status")) library(parallelobserver)
 
+# ruler: the first line of nimble's progress bar
 ruler <- "|-------------|-------------|-------------|-------------|"
+# Make a fake log folder with a run_info.dcf (no processes, no logs yet).
+# n: number of workers; B: bars per worker (NA: unknown).
+# Returns the folder (d).
 fake_run <- function(n, B = NA) {
   d <- file.path(tempdir(), paste0("po_test_", paste(sample(letters, 8), collapse = "")))
   dir.create(d)
@@ -13,11 +36,15 @@ fake_run <- function(n, B = NA) {
                          code_dir = "", monitor_pid = ""))
   d
 }
+# put(): write text txt as the whole log of worker k in folder d
 put <- function(d, k, txt) writeLines(txt, worker_log_file(d, k), sep = "")
+# t0: the fake run's start; at(): the time `min` minutes after it
 t0 <- as.POSIXct("2026-12-07 10:00:00")
 at <- function(min) t0 + min * 60
 
 ## 3 workers, one bar each
+# d: the fake run's folder; s / s2: its status (the next call gets the
+# monitor's memory s$memory, as the monitor does); txt: the status screen
 d <- fake_run(3)
 for (k in 1:3) put(d, k, "Compiling\n")
 s <- run_status(d, now = at(1), check_processes = FALSE)
@@ -123,6 +150,7 @@ s <- run_status(d, now = at(1), check_processes = FALSE)
 stopifnot(nrow(s$workers) == 40, length(format_status(s, ascii = TRUE)) >= 44)
 
 ## process check: this process is alive, a made-up pid is not
+# alive: TRUE / FALSE per process id
 alive <- pids_alive(c(Sys.getpid(), 999999L))
 stopifnot(identical(alive, c(TRUE, FALSE)))
 
@@ -145,6 +173,9 @@ write_run_info(d, list(run_name = "dyn", engine = "stan", log_dir = d, n_workers
 s <- run_status(d, now = at(0), check_processes = FALSE)
 stopifnot(nrow(s$workers) == 0, s$overall == 0, is.na(s$left_secs))
 stopifnot(any(grepl("waiting for the sampler", format_status(s, ascii = TRUE))))
+# it(): rstan's line for iteration i of n of chain ch
+# head_line(): the first line of the log of worker k with process id pid
+# done_chain(): the last iteration of chain ch and its "(Total)" line
 it <- function(ch, i, n = 1000) sprintf("Chain %d: Iteration: %d / %d [%3.0f%%]  (Warmup)\n", ch, i, n, 100 * i / n)
 head_line <- function(k, pid) sprintf("[observer] 2026-12-07 10:00:00 worker %d pid %d log started\n", k, pid)
 put(d, 1, paste0(head_line(1, 4242), "SAMPLING FOR MODEL 'm' NOW (CHAIN 1).\n", it(1, 1)))
