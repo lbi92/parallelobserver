@@ -32,7 +32,9 @@ cl <- monitored_cluster(
   stall_minutes = 60,             # warn when no progress for this long
   bars_per_worker = 3,            # if each chain runs mcmc$run() in 3 chunks
   # bars_total = 6,               # or: bars of the whole run (6 chains on 3 workers)
-  notify = notify_popup()         # pop-up on error / stop / stall / done (off by default)
+  notify = notify_popup(),        # pop-up on error / stop / stall / done (off by default)
+  show_notes = FALSE,             # also show nimble's [Note] lines (warnings are always shown)
+  max_messages = 30               # at most this many message lines on screen (Inf: all)
 )
 
 # record an error that ends your code, and stop the cluster at the end:
@@ -40,6 +42,7 @@ res <- run_with_monitor(cl, parLapply(cl, 1:3, run_chain))
 
 attach_monitor("monitor_logs/set1")   # reopen a closed monitor
 run_status("monitor_logs/set1")       # print the status in any R session
+run_status("monitor_logs/set1", show_notes = TRUE, max_messages = Inf)   # with all messages
 ```
 
 `notify` can be any `function(event)`; `event` has `type`, `message`,
@@ -86,6 +89,8 @@ samples <- nimbleMCMC_parallel(
   computes WAIC while sampling instead, so with `thin > 1` the values can
   differ slightly.
 - Esc / Stop or an error also stops the worker processes.
+- `show_notes` and `max_messages` work as in `monitored_cluster()` (see
+  "What the window shows").
 - Not supported: a `model` object instead of `code` (it cannot be moved to
   another process).
 
@@ -167,6 +172,28 @@ THE CHAINS FINISHED"; also when `stopCluster()` is called while a bar is
 still running), and "done" with the total time. The window stays open at
 the end. Closing it never affects the run.
 
+Messages from the workers are listed under the bars, each text once with
+the workers that printed it:
+
+```
+Messages from workers (notes hidden; show_notes = TRUE shows them):
+  workers 1-4          WARNING  package 'nimble' was built under R version 4.5.3
+  worker 3   11:52:07  ERROR    object 'N' not found
+```
+
+- Errors and warnings are always shown: those the workers print and
+  nimble's own (`[Warning] ...`, warnings from compiled code).
+- nimble's `[Note] ...` lines only with `show_notes = TRUE` (default
+  `FALSE`; notes that run over several lines are joined).
+- At most `max_messages` lines (default 30): errors first, then the newest
+  warnings, then the newest notes. Long lines are cut at the window edge.
+  `status.txt` in the log folder always has all of them, uncut.
+
+Short runs: nimble prints no progress bar for fewer than 55 iterations. A
+worker then shows "chain k - sampling (no progress bar)" while it samples,
+and every worker that finished without an error shows 100% when the run is
+done ("overall 100% (all finished)").
+
 ## How it works
 
 - Each worker writes its output to `worker_<k>.log` (`sink(split = TRUE)`, so
@@ -235,7 +262,7 @@ the end. Closing it never affects the run.
 | `run_info.dcf` | main session | run name, engine, process ids, settings |
 | `worker_<k>.log` | worker k | everything the worker prints |
 | `done` / `error` / `interrupted` | main session | end markers |
-| `status.txt` | monitor | the latest screen as text |
+| `status.txt` | monitor | the latest screen as text, with all messages |
 | `monitor.command` | main session (Mac) | the script Terminal runs |
 | `monitor_problem.txt` | background monitor (Mac / Linux) | why it stopped, if it failed |
 | `monitor_state.rds` | monitor | timing memory (for time left) |
