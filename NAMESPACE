@@ -1,6 +1,7 @@
 export(monitored_cluster)
 export(run_with_monitor)
 export(monitored_run)
+export(nimbleMCMC_parallel)
 export(attach_monitor)
 export(run_status)
 export(format_status)
