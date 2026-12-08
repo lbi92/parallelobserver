@@ -31,8 +31,92 @@ powershell_encoded <- function(script) {
   c("-NoProfile", "-NonInteractive", "-EncodedCommand", enc)
 }
 
-# Start the monitor window. Returns the process id of the new window's
-# process (NA if unknown).
+# Where the monitor is shown: options(parallelobserver.window = ...)
+#   "auto" (default): a tab in RStudio's Terminal pane when this R session
+#                     runs in RStudio, otherwise its own window
+#   "rstudio":   RStudio's Terminal pane (outside RStudio: its own window)
+#   "window":    always its own window
+#   "minimized": its own window, started minimized
+window_mode <- function() {
+  m <- getOption("parallelobserver.window", "auto")
+  modes <- c("auto", "rstudio", "window", "minimized")
+  if (!is.character(m) || length(m) != 1 || !m %in% modes) {
+    warning("parallelobserver: option parallelobserver.window must be one of ",
+            paste0('"', modes, '"', collapse = ", "), '; using "auto".', call. = FALSE)
+    m <- "auto"
+  }
+  m
+}
+
+# Can this R session open a tab in RStudio's Terminal pane? Only the
+# RStudio console itself can (not Rscript, not RStudio's background jobs).
+rstudio_terminal_available <- function() {
+  requireNamespace("rstudioapi", quietly = TRUE) &&
+    isTRUE(tryCatch(rstudioapi::isAvailable() && rstudioapi::hasFun("terminalExecute"),
+                    error = function(e) FALSE))
+}
+
+# One path as a word of a command line. RStudio runs the command with the
+# terminal's shell, which can be cmd, PowerShell or Git Bash on Windows, so
+# on Windows use the short (8.3) path with forward slashes: no spaces, no
+# backslashes, no quotes needed, and the same text works in all three.
+command_word <- function(path) {
+  if (.Platform$OS.type == "windows") {
+    p <- gsub("\\", "/", shortPathName(normalizePath(path, winslash = "\\")), fixed = TRUE)
+    if (grepl("[[:space:]]", p)) p <- paste0('"', p, '"')  # short names switched off
+    p
+  } else {
+    shQuote(normalizePath(path))
+  }
+}
+
+# The command that runs the monitor: Rscript monitor_main.R <log_dir>
+# [--rstudio]. --rstudio tells the monitor it runs in RStudio's Terminal pane
+# (see draw_screen() and the end of monitor_loop()).
+monitor_command <- function(log_dir, rstudio = FALSE) {
+  info <- read_run_info(log_dir)
+  script <- monitor_script_path(info$code_dir %||% "")
+  rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  paste(c(command_word(rscript), command_word(script), command_word(log_dir),
+          if (rstudio) "--rstudio"), collapse = " ")
+}
+
+# Start the monitor in a new tab of RStudio's Terminal pane. Returns the
+# terminal's id. No PowerShell involved; the same on Windows, Mac and Linux.
+launch_monitor_rstudio <- function(log_dir) {
+  rstudioapi::terminalExecute(monitor_command(log_dir, rstudio = TRUE),
+                              workingDir = log_dir, show = TRUE)
+}
+
+# Open the monitor where window_mode() says. The arguments after log_dir
+# are only there so the choice can be tested without opening anything.
+# Returns list(where = "rstudio" / "window", pid = process id or NA).
+open_monitor <- function(log_dir, mode = window_mode(),
+                         rstudio_ok = rstudio_terminal_available(),
+                         open_rstudio = launch_monitor_rstudio,
+                         open_window = launch_monitor) {
+  log_dir <- normalizePath(log_dir, winslash = "/")
+  if (mode %in% c("auto", "rstudio")) {
+    if (rstudio_ok) {
+      ok <- tryCatch({ open_rstudio(log_dir); TRUE }, error = function(e) {
+        message("parallelobserver: could not open the monitor in RStudio's Terminal pane (",
+                conditionMessage(e), "); opening a separate window instead.")
+        FALSE
+      })
+      if (ok) {
+        message("parallelobserver: the monitor is in RStudio's Terminal pane.")
+        return(list(where = "rstudio", pid = NA_integer_))
+      }
+    } else if (mode == "rstudio") {
+      message("parallelobserver: RStudio's Terminal pane is not available in this R ",
+              "session; opening a separate window instead.")
+    }
+  }
+  list(where = "window", pid = open_window(log_dir))
+}
+
+# Start the monitor in its own window. Returns the process id of the new
+# window's process (NA if unknown).
 #
 # Windows: the window is created through Windows' process service (WMI,
 # Win32_Process.Create). A window started with `start` from R is closed
@@ -82,20 +166,28 @@ launch_monitor <- function(log_dir) {
 #'
 #' E.g. after closing its window by accident.
 #' @param log_dir The run's log folder.
-#' @param new_window `TRUE`: open a new window. `FALSE`: run the monitor in
-#'   this R session (it blocks this session; useful over SSH).
+#' @param new_window `TRUE`: open the monitor again (in RStudio: a new tab in
+#'   the Terminal pane; otherwise a new window; see
+#'   `options(parallelobserver.window)`). `FALSE`: run the monitor in this R
+#'   session (it blocks this session; useful over SSH).
 #' @export
 attach_monitor <- function(log_dir, new_window = TRUE) {
   if (new_window) {
-    pid <- launch_monitor(log_dir)
-    invisible(pid)
+    invisible(open_monitor(log_dir)$pid)
   } else {
     monitor_loop(log_dir)
   }
 }
 
-clear_screen <- function() {
-  if (.Platform$OS.type == "windows") {
+# Terminal codes: cursor to the top left, clear the screen, clear the
+# scrolled-off lines. Understood by RStudio's Terminal pane and by the
+# terminals of Mac and Linux.
+ansi_clear <- "\033[H\033[2J\033[3J"
+
+clear_screen <- function(rstudio = FALSE) {
+  if (rstudio) {
+    cat(ansi_clear)
+  } else if (.Platform$OS.type == "windows") {
     # works in both Windows Terminal and the old console
     system("cmd /c cls")
   } else {
@@ -111,22 +203,34 @@ clear_screen <- function() {
 # The file is UTF-16 (with byte order mark): `type` then shows the bar
 # characters correctly whatever the console's code page (a UTF-8 file could
 # have a character cut in two between `type`'s writes).
-draw_screen <- function(lines) {
+#
+# rstudio = TRUE (the monitor runs in RStudio's Terminal pane): RStudio's
+# terminal ignores `cls`, so every update was added below the last one.
+# There the screen is cleared with terminal codes instead, written in front
+# of the screen's text, so clearing and drawing come in one piece (no blank
+# moment). On Windows `type` still prints it: cmd switches on the console's
+# handling of terminal codes for its own output.
+draw_screen <- function(lines, rstudio = FALSE) {
   if (.Platform$OS.type == "windows") {
     ok <- tryCatch({
       f <- file.path(tempdir(), "parallelobserver_screen.txt")
-      text <- paste0(paste(enc2utf8(lines), collapse = "\r\n"), "\r\n")
+      text <- paste0(if (rstudio) ansi_clear,
+                     paste(enc2utf8(lines), collapse = "\r\n"), "\r\n")
       con <- file(f, open = "wb")
       writeBin(as.raw(c(0xFF, 0xFE)), con)
       writeBin(iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]], con)
       close(con)
       path <- shortPathName(normalizePath(f, winslash = "\\"))
-      identical(system(paste0('cmd /c "cls & type "', path, '""')), 0L)
+      identical(system(paste0('cmd /c "', if (!rstudio) "cls & ", 'type "', path, '""')), 0L)
     }, error = function(e) FALSE, warning = function(w) FALSE)
     if (ok) return(invisible(TRUE))
   }
-  clear_screen()
-  cat(lines, sep = "\n")
+  if (rstudio) {
+    cat(ansi_clear, paste(lines, collapse = "\n"), "\n", sep = "")
+  } else {
+    clear_screen()
+    cat(lines, sep = "\n")
+  }
   invisible(TRUE)
 }
 
@@ -178,8 +282,8 @@ current_events <- function(st) {
   ev
 }
 
-# The loop that runs in the window
-monitor_loop <- function(log_dir, max_cycles = Inf) {
+# The loop that runs in the window (rstudio = TRUE: in RStudio's Terminal pane)
+monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE) {
   info <- read_run_info(log_dir)
   set_window_title(paste("parallel observer:", info$run_name))
   state_file <- file.path(log_dir, "monitor_state.rds")
@@ -203,7 +307,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf) {
     st <- tryCatch(run_status(log_dir, state = state), error = function(e) e)
     tick("status read")
     if (inherits(st, "error")) {
-      clear_screen()
+      clear_screen(rstudio)
       cat("parallel observer: could not read the run (", conditionMessage(st), ")\n",
           "Trying again in ", info$refresh, " s. The run itself is not affected.\n", sep = "")
       Sys.sleep(info$refresh)
@@ -226,10 +330,15 @@ monitor_loop <- function(log_dir, max_cycles = Inf) {
 
     txt <- c(format_status(st, ascii = ascii), version_note)
     finished <- st$state != "running"
-    footer <- if (finished) "The run has ended. Press Enter to close this window." else
-      sprintf("updated %s, next in %s s. Closing this window does not affect the run.",
+    # RStudio's Terminal pane takes no input from the monitor, so no "Press
+    # Enter" there: the tab keeps the last screen until the user closes it
+    footer <- if (finished) {
+      if (rstudio) "The run has ended. You can close this tab." else
+        "The run has ended. Press Enter to close the monitor."
+    } else
+      sprintf("updated %s, next in %s s. Closing the monitor does not affect the run.",
               format(Sys.time(), "%H:%M:%S"), format(info$refresh))
-    draw_screen(c(txt, "", footer))
+    draw_screen(c(txt, "", footer), rstudio = rstudio)
     tick("drawn")
     write_quietly(function(f) writeLines(c(txt, "", paste("updated", format(Sys.time()))), f, useBytes = TRUE),
                   file.path(log_dir, "status.txt"))
@@ -243,7 +352,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf) {
     used <- as.numeric(difftime(Sys.time(), cycle_start, units = "secs"))
     Sys.sleep(max(info$refresh - used, info$refresh / 2))
   }
-  if (finished && interactive_console()) {
+  if (finished && !rstudio && interactive_console()) {
     tick("waiting for Enter")
     try(readLines(file("stdin"), n = 1L), silent = TRUE)
     tick("Enter pressed")
