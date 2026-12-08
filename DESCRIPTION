@@ -13,4 +13,4 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.0.0)
 Imports: parallel, tools, utils
-Suggests: nimble, rstan, rjags, jagsUI, R2jags, testthat
+Suggests: nimble, rstan, rjags, jagsUI, R2jags, rstudioapi, testthat
