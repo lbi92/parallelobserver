@@ -7,10 +7,13 @@ Description: Shows live progress, estimated time left and problems (errors,
     worker processes (nimble, rstan, rjags / jagsUI / R2jags). The only change to
     user code is replacing parallel::makeCluster() with monitored_cluster(),
     or, for packages that start their own workers (rstan, jagsUI, R2jags), wrapping
-    the sampler call in monitored_run(). The monitor runs in its own window
-    and only reads log files, so it never slows down or stops the run.
+    the sampler call in monitored_run(). For nimble, nimbleMCMC_parallel() takes
+    the arguments of nimble::nimbleMCMC(), runs the chains in parallel worker
+    processes with the monitor, and returns the same result. The monitor runs
+    in its own window and only reads log files, so it never slows down or stops
+    the run.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.0.0)
 Imports: parallel, tools, utils
-Suggests: nimble, rstan, rjags, jagsUI, R2jags, rstudioapi, testthat
+Suggests: nimble, coda, rstan, rjags, jagsUI, R2jags, rstudioapi, testthat
