@@ -49,6 +49,10 @@
 #'   it (rstan: the number of chains; jagsUI: the number of chains, times 2
 #'   if `n.burnin > 0`) it also shows overall progress and time left, also
 #'   when there are more chains than cores.
+#' * Requirements: the sampler's R package must be installed (`rstan` for
+#'   `engine = "stan"`; `rjags` for `"jags"`, which also needs the JAGS
+#'   program). If it is missing, `monitored_run()` stops before anything
+#'   starts and says how to install it.
 #'
 #' @param expr The code that runs the sampler.
 #' @param engine `"stan"` (rstan) or `"jags"` (jagsUI, R2jags, rjags); `"nimble"`
@@ -75,6 +79,11 @@ monitored_run <- function(expr, engine, log_dir = NULL, run_name = NULL,
                           open_window = TRUE) {
   # check the settings before anything is started
   get_reader(engine)  # fail early on an unknown engine
+  # the sampler's R package must be there (rstan for "stan", rjags for
+  # "jags", nimble for "nimble"); else a clear message (requirements.R).
+  # need: list(pkg, note), NULL for an engine added with register_reader()
+  need <- engine_package(engine)
+  if (!is.null(need)) need_package(need$pkg, sprintf("monitored_run(engine = \"%s\")", engine), need$note)
   check_bar_counts(bars_per_worker, bars_total)
   check_message_settings(show_notes, max_messages)
   warn_if_outdated()
