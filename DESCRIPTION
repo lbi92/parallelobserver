@@ -1,7 +1,8 @@
 Package: parallelobserver
 Title: Live Progress and Watchdog for Parallel MCMC Chains
 Version: 0.0.0.9000
-Authors@R: person("Lukas", "Bierhoff", role = c("aut", "cre"))
+Authors@R: person("Lukas", "Bierhoff", email = "lukas.bierhoff@gmail.com",
+    role = c("aut", "cre"))
 Description: Shows live progress, estimated time left and problems (errors,
     stopped processes, stalled chains) for MCMC chains that run in parallel
     worker processes (nimble, rstan, rjags / jagsUI / R2jags). The only change to
@@ -15,5 +16,9 @@ Description: Shows live progress, estimated time left and problems (errors,
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.0.0)
-Imports: parallel, tools, utils
-Suggests: nimble, coda, rstan, rjags, jagsUI, R2jags, rstudioapi, testthat
+Imports: parallel, rstudioapi, tools, utils
+Suggests: nimble, coda, rstan, rjags, jagsUI, R2jags
+SystemRequirements: JAGS 4.x (only for rjags, jagsUI and R2jags); a C++
+    compiler to compile models (only for nimble and rstan; on Windows Rtools)
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.2
