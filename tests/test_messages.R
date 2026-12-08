@@ -53,13 +53,35 @@ r <- read_nimble(paste0(model_lines, "running chain 1...\n"))
 stopifnot(r$phase == "sampling", !nrow(r$bars), grepl("chain 1 - sampling \\(no progress bar\\)", r$note))
 stopifnot(read_nimble(model_lines)$phase == "preparing")
 
+## nimble counts the chains of each runMCMC() call from 1; the line written by
+## nimbleMCMC_parallel() gives the run's chain numbers of the worker
+## (run_status() takes the [observer] lines out before the reader sees the
+## text, so this is checked through run_status(), as the monitor uses it)
+bar_of <- function(n) paste0(ruler, "\n|", strrep("-", n))
+d <- fake_run(4)
+put(d, 1, paste0(head_lines(1), model_lines, "running chain 1...\n", bar_of(10)))
+put(d, 2, paste0(head_lines(2), model_lines, "running chain 1...\n", bar_of(10)))   # worker 2 runs chain 2
+put(d, 3, paste0("[observer] this worker runs chains 1, 3\n", "running chain 1...\n", bar_of(55), "|\n",
+                 "running chain 2...\n", bar_of(5)))
+put(d, 4, paste0("[observer] this worker runs chain 4\r\nrunning chain 1...\r\n"))   # no bar; Windows line ends
+s <- run_status(d, now = at(1), check_processes = FALSE)
+txt <- format_status(s, ascii = TRUE)
+stopifnot(any(grepl("^worker 1 +chain 1 ", txt)), any(grepl("^worker 2 +chain 2 ", txt)),
+          any(grepl("^worker 3 +chain 3 ", txt)), any(grepl("chain 4 - sampling \\(no progress bar\\)", txt)))
+# the user's own code (no [observer] chain line): as nimble says
+stopifnot(identical(relabel_chains(read_nimble(paste0("running chain 2...\n", bar_of(3))), NULL)$bars$label,
+                    "chain 2"),
+          is.null(worker_chain_ids("running chain 1...\n")),
+          identical(worker_chain_ids("[observer] this worker runs chains 2, 5, 8\n"), c(2L, 5L, 8L)))
+
 ## 4 workers print the same notes: shown once, "workers 1-4"; notes hidden by default
 d <- fake_run(4, bars_total = 4)
 for (k in 1:4) put(d, k, paste0(head_lines(k), model_lines, "running chain 1...\n"))
 s <- run_status(d, now = at(1), check_processes = FALSE)
 txt <- format_status(s, ascii = TRUE)
 stopifnot(all(s$workers$phase == "sampling"),
-          sum(grepl("chain 1 - sampling \\(no progress bar\\)", txt)) == 4)
+          all(sapply(1:4, function(k)         # each worker its own chain (head_lines: chain k)
+            any(grepl(paste0("^worker ", k, " .*chain ", k, " - sampling \\(no progress bar\\)"), txt)))))
 stopifnot(sum(grepl("built under R version", txt)) == 1,              # once, not 4 times
           any(grepl("workers 1-4 .*WARNING .*built under", txt)),
           any(grepl("workers 1-4 .*WARNING .*Infinite values", txt)),  # nimble warning: always shown
