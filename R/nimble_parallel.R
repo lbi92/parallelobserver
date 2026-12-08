@@ -90,6 +90,10 @@
 #'
 #' Memory: every worker holds the data and the compiled model.
 #'
+#' Requirements: the nimble package and a C++ compiler (on Windows Rtools).
+#' If nimble is missing, the function stops before anything starts and says
+#' how to install it.
+#'
 #' @param code,constants,data,inits,dimensions,monitors,thin,niter,nburnin,nchains,check,setSeed,samples,samplesAsCodaMCMC,summary,mean,variance,logProb,WAIC
 #'   As in [nimble::nimbleMCMC()]. `mean`, `variance` and `logProb` need a
 #'   nimble version that has them.
@@ -145,7 +149,9 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
                                 notify_on = c("error", "stopped", "stalled", "done"),
                                 show_notes = FALSE, max_messages = 30,
                                 open_window = TRUE, userEnv = parent.frame(), ...) {
-  if (!requireNamespace("nimble", quietly = TRUE)) stop("nimbleMCMC_parallel() needs the nimble package", call. = FALSE)
+  # nimble is optional for this package: stop with a clear message if it is
+  # missing (requirements.R)
+  need_package("nimble", "nimbleMCMC_parallel()", compiler_note)
   # --- the same checks as nimbleMCMC() / runMCMC(), before anything starts
   if (!missing(model) || (!missing(code) && inherits(code, "modelBaseClass"))) {
     stop("nimbleMCMC_parallel() cannot use a model object (it cannot be moved to the worker ",
