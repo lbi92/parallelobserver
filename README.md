@@ -1,164 +1,317 @@
 # parallelobserver
 
-Live progress, time left and a watchdog for MCMC chains that run in parallel
-R worker processes. The progress bars that workers print normally go
-nowhere; this package gives every worker its own log file and shows them,
-refreshed every 30 s, in a tab of RStudio's Terminal pane (when you work in
-RStudio) or else in a separate window.
+**See how your parallel MCMC chains are doing while they run.**
 
-Status: **nimble, rstan and rjags / jagsUI / R2jags, tested on Windows**.
-Mac and Linux are built but **not tested yet** (see "How it works" below).
+When you run MCMC chains in parallel R worker processes (for example with
+`parallel::makeCluster()` and `parLapply()`), the progress bars the
+workers print go nowhere. You wait for hours without knowing how far the
+chains are, whether one has crashed, or whether the main R session is
+still alive.
 
-## Use
+`parallelobserver` fixes that with one small change to your code. It gives
+every worker its own log file and shows all of them in a live **monitor**:
 
-The only change to your code is `makeCluster()` → `monitored_cluster()`:
+- a progress bar per worker, overall progress, and an estimate of the time left;
+- a **watchdog** that warns when a worker stops with an error, a worker
+  process disappears, the main R session is gone, or a chain makes no
+  progress for too long;
+- errors, warnings (and, if you want, notes) that the workers print;
+- optional **notifications** (for example a pop-up) when the run fails,
+  stalls or finishes.
+
+The monitor runs in its own R process (in RStudio as a tab in the Terminal
+pane, otherwise in its own window). It only reads log files, so it never
+slows down or stops your run, and closing it does no harm.
+
+Supported samplers: **nimble**, **rstan**, **rjags / jagsUI / R2jags**, and
+any other sampler that prints progress, through your own small "reader"
+(see use case 6).
+
+**Status:** tested on Windows. Mac and Linux support is written but not
+tested yet (see "Mac, Linux and servers" below).
+
+---
+
+## Contents
+
+1. [Install and load](#install-and-load)
+2. [Use cases with examples](#use-cases-with-examples)
+3. [What the monitor shows](#what-the-monitor-shows)
+4. [All settings](#all-settings)
+5. [Mac, Linux and servers](#mac-linux-and-servers)
+6. [How it works](#how-it-works)
+7. [Where to find what in this folder](#where-to-find-what-in-this-folder)
+8. [For developers: tests](#for-developers-tests)
+
+---
+
+## Install and load
+
+The package is not on CRAN. Use it straight from its folder, or install it
+once from the folder:
 
 ```r
-pkgload::load_all("path/to/parallelobserver")   # or library(parallelobserver) once installed
+# Option A: load it from the folder (needs the pkgload package)
+pkgload::load_all("path/to/parallelobserver")
+
+# Option B: install it once, then load it like any package
+install.packages("path/to/parallelobserver", repos = NULL, type = "source")
+library(parallelobserver)
+```
+
+It needs only R (4.0 or newer) and the packages that come with R. The
+sampler you use (nimble, rstan, jagsUI, ...) must of course be installed.
+In RStudio the package `rstudioapi` is used to open the monitor in the
+Terminal pane (without it, the monitor opens in its own window).
+
+If you change the package code while an R session has it loaded, load it
+again (`pkgload::load_all()`) before the next run. Otherwise the session
+keeps running the old version; `monitored_cluster()` warns about this and
+the monitor shows a note.
+
+---
+
+## Use cases with examples
+
+Pick the one that matches how you run your chains today.
+
+| You use ... | Use this | Change to your code |
+|---|---|---|
+| `makeCluster()` + `parLapply()` / `clusterApply()` / `foreach` | `monitored_cluster()` | replace `makeCluster()` |
+| `nimble::nimbleMCMC()` | `nimbleMCMC_parallel()` | rename the function |
+| `rstan::sampling(cores = ...)`, `jagsUI::jags(parallel = TRUE)`, `R2jags::jags.parallel()` | `monitored_run()` | wrap the call |
+| another sampler | `register_reader()` + one of the above | write a short reader |
+
+### 1. Your own parallel code (`makeCluster()` → `monitored_cluster()`)
+
+The only change is the line that makes the cluster:
+
+```r
 library(parallel)
+library(parallelobserver)
 
-cl <- monitored_cluster(3, run_name = "set1")   # opens the monitor (RStudio Terminal tab or window)
+run_chain <- function(chain) {
+  library(nimble)
+  # ... build, compile and run your model for this chain ...
+}
+
+cl <- monitored_cluster(3, run_name = "set1")   # instead of makeCluster(3); opens the monitor
 res <- parLapply(cl, 1:3, run_chain)            # your code, unchanged
-stopCluster(cl)                                 # the window shows "done"
+stopCluster(cl)                                 # the monitor shows "done"
 ```
 
-Optional:
+`foreach` with `doParallel` works the same way
+(`doParallel::registerDoParallel(cl)` after `monitored_cluster()`).
+
+To make sure the monitor also learns about an error that ends your code,
+and that the cluster is always stopped at the end, wrap your code in
+`run_with_monitor()`:
 
 ```r
-cl <- monitored_cluster(
-  3, run_name = "set1",
-  log_dir = "monitor_logs/set1",  # default: monitor_logs/<run_name>
-  refresh = 30,                   # seconds between updates
-  stall_minutes = 60,             # warn when no progress for this long
-  bars_per_worker = 3,            # if each chain runs mcmc$run() in 3 chunks
-  # bars_total = 6,               # or: bars of the whole run (6 chains on 3 workers)
-  notify = notify_popup(),        # pop-up on error / stop / stall / done (off by default)
-  show_notes = FALSE,             # also show nimble's [Note] lines (warnings are always shown)
-  max_messages = 30               # at most this many message lines on screen (Inf: all)
-)
-
-# record an error that ends your code, and stop the cluster at the end:
-res <- run_with_monitor(cl, parLapply(cl, 1:3, run_chain))
-
-attach_monitor("monitor_logs/set1")   # reopen a closed monitor
-run_status("monitor_logs/set1")       # print the status in any R session
-run_status("monitor_logs/set1", show_notes = TRUE, max_messages = Inf)   # with all messages
+cl  <- monitored_cluster(3, run_name = "set1")
+res <- run_with_monitor(cl, parLapply(cl, 1:3, run_chain))   # stops the cluster at the end
 ```
 
-`notify` can be any `function(event)`; `event` has `type`, `message`,
-`run_name`, `time` and `log_dir`. It runs in the monitor's own R process.
+If each chain runs in several pieces (e.g. `mcmc$run()` called 3 times),
+tell the monitor, so it can compute overall progress and time left:
+`monitored_cluster(3, bars_per_worker = 3)`. If chains are not spread
+evenly (e.g. 6 chains on 3 workers), give the total instead:
+`bars_total = 6`.
 
-### nimble: `nimbleMCMC_parallel()` (the whole parallel run in one call)
+For rjags or rstan inside your own cluster code, name the sampler:
+`monitored_cluster(3, engine = "jags")` or `engine = "stan"`.
 
-Same arguments and same result as `nimble::nimbleMCMC()`, but the chains run
-in parallel worker processes, with the monitor:
+### 2. nimble in one call (`nimbleMCMC()` → `nimbleMCMC_parallel()`)
+
+`nimbleMCMC_parallel()` takes the same arguments as `nimble::nimbleMCMC()`
+and returns the same result, but runs the chains in parallel worker
+processes with the monitor:
 
 ```r
+library(nimble)
+library(parallelobserver)
+
 samples <- nimbleMCMC_parallel(
   code = code, constants = constants, data = data, inits = inits,
   monitors = c("mu", "sigma"), niter = 10000, nburnin = 2000, nchains = 4,
   setSeed = 1:4, samplesAsCodaMCMC = TRUE,
-  run_name = "model1")                       # optional: name in the monitor
+  run_name = "model1")                       # optional: the name in the monitor
 ```
 
-- It is a wrapper around nimble's own steps (`nimbleModel()`,
-  `configureMCMC()`, `buildMCMC()`, `compileNimble()`, `runMCMC()`), run in
-  each worker for its share of the chains. Each worker compiles once.
-  Updating nimble updates what runs.
-- Same chains as `nimbleMCMC()`: with `setSeed` and initial values for all
-  stochastic nodes (or an `inits` function), every chain is identical
-  (tested).
-- Sent to the workers automatically: your own nimbleFunctions used in the
-  model or in `configure` (distributions, functions, samplers; they are
-  defined again in each worker from their definition), switches used in
-  `if()` in the model code, objects used by an `inits` function, and
-  attached packages whose functions the model uses.
-- Your own MCMC configuration: `configure = function(conf) { conf$addSampler(...) }`
-  runs in every worker between `configureMCMC()` and `buildMCMC()`;
-  arguments of `configureMCMC()` (e.g. `monitors2`, `thin2`) can be given
-  directly.
-- If something is not found: `export = c("name")`, or
-  `worker_setup = function() source("R/my_functions.R")` (also for
-  distributions registered by hand with `registerDistributions()`).
-- `ncores` (default: one per chain, at most the cores minus one); more
-  chains than workers are dealt out in turn.
+What it does for you:
+
+- It runs nimble's own steps (`nimbleModel()`, `configureMCMC()`,
+  `buildMCMC()`, `compileNimble()`, `runMCMC()`) in each worker for its
+  share of the chains. Each worker compiles once.
+- **Same chains as `nimbleMCMC()`**: with `setSeed` and initial values for
+  all stochastic nodes (or an `inits` function), every chain is identical.
+- It sends your own things to the workers automatically: your own
+  nimbleFunctions used in the model or in `configure` (distributions,
+  functions, samplers), switches used in `if()` in the model code, objects
+  used by an `inits` function, and attached packages whose functions the
+  model uses.
+- `ncores`: number of worker processes (default: one per chain, at most the
+  number of cores minus one). More chains than workers are dealt out in
+  turn.
 - `summary = TRUE` and `WAIC = TRUE` use all chains together. WAIC is
   computed after sampling from the saved samples (nimble's
   `calculateWAIC()`), so `monitors` must include the stochastic nodes the
-  data depend on; this is checked before sampling starts. `nimbleMCMC()`
-  computes WAIC while sampling instead, so with `thin > 1` the values can
-  differ slightly.
-- Esc / Stop or an error also stops the worker processes.
-- `show_notes` and `max_messages` work as in `monitored_cluster()` (see
-  "What the window shows").
-- Not supported: a `model` object instead of `code` (it cannot be moved to
-  another process).
+  data depend on; this is checked before sampling starts. (`nimbleMCMC()`
+  computes WAIC while sampling, so with `thin > 1` the values can differ
+  slightly.)
+- Esc / the Stop button, or an error, also stops the worker processes.
 
-`dev/examples/impala_run_everything_monitored.R` uses it for a real model.
-`dev/examples/VR_run_monitored.R` (wild dog vital rates) uses it with the
-project's own samplers (`configure`) and distributions registered by hand
-(`worker_setup` sources the project's `R/` folder); its chains were
-identical to those of the project's own parallel chain runner (tested).
-
-### Moving a nimble run from one session to workers yourself
-
-`nimbleMCMC_parallel()` does this for you. If you write your own worker
-code instead: workers start as empty R sessions. Two things that work in
-your own session then need to be sent along:
-
-- **Your own nimbleFunctions** (e.g. a custom distribution): `source()` their
-  file inside the worker function, before the model is built.
-- **Toggles used in `if()` in the model code**: nimble looks a name up in
-  `constants` first and then in the global environment. A toggle that is only
-  in your global environment (e.g. `fix_sa <- FALSE` left out of `constants`)
-  gives in a worker "Cannot evaluate condition of 'if' statement". Put it into
-  `constants`, or put the values into the worker's global environment (e.g.
-  `list2env(toggles, envir = globalenv())` inside the worker function).
-
-### rstan, jagsUI and R2jags (they start their own workers)
-
-`rstan::sampling(..., cores = 4)`, `jagsUI::jags(..., parallel = TRUE)` and
-`R2jags::jags.parallel()` make their own cluster, so there is no `makeCluster()` to replace. Wrap the
-call in `monitored_run()` instead; the call itself stays as it is:
+Your own MCMC configuration (samplers etc.):
 
 ```r
+samples <- nimbleMCMC_parallel(
+  code = code, constants = constants, data = data, inits = inits,
+  nchains = 4, niter = 10000,
+  configure = function(conf) {             # runs in every worker, between
+    conf$removeSamplers("mu")              # configureMCMC() and buildMCMC()
+    conf$addSampler("mu", type = "slice")
+  },
+  monitors2 = "z", thin2 = 10)             # configureMCMC() arguments can be given directly
+```
+
+`configure` may also take the model as a second argument:
+`configure = function(conf, model) { ... }`.
+
+If something your model needs is not found in the workers:
+
+```r
+nimbleMCMC_parallel(..., export = c("my_object"))                 # send these objects
+nimbleMCMC_parallel(..., worker_setup = function() {              # run this first in each worker
+  source("R/my_functions.R")   # e.g. distributions registered with registerDistributions()
+})
+```
+
+Not supported: a compiled `model` object instead of `code` (it cannot be
+moved to another process).
+
+### 3. rstan, jagsUI and R2jags (they start their own workers)
+
+These packages make their own cluster, so there is no `makeCluster()` to
+replace. Wrap the call in `monitored_run()`; the call itself stays as it
+is:
+
+```r
+# rstan: one bar per chain
 fit <- monitored_run(
   sampling(model, data = d, chains = 4, cores = 4),
   engine = "stan", run_name = "model1",
-  bars_total = 4)                         # optional: number of chains
+  bars_total = 4)                          # optional: number of chains
 
+# jagsUI: per chain one bar for burn-in and one for sampling
 out <- monitored_run(
   jags(data, inits, params, "model.txt", n.chains = 3, n.burnin = 1000,
        n.iter = 5000, parallel = TRUE),
   engine = "jags", run_name = "model2",
-  bars_total = 6)                         # optional: chains x 2 (burn-in + sampling)
+  bars_total = 6)                          # optional: chains x 2
+
+# R2jags: always runs a burn-in, so also chains x 2
+out <- monitored_run(
+  jags.parallel(data, inits, params, "model.txt", n.chains = 3,
+                n.iter = 5000, n.burnin = 1000),
+  engine = "jags", run_name = "model3", bars_total = 6)
 ```
 
-The same options as `monitored_cluster()` work (`log_dir`, `refresh`,
-`stall_minutes`, `notify`, ...). Without `bars_total` the window shows each
-worker's current bar; with it, overall progress and time left, also when
-there are more chains than cores (then a worker runs several chains one
-after the other, and the window counts them all).
+Without `bars_total` the monitor shows each worker's current bar; with it,
+also overall progress and time left, even when there are more chains than
+cores.
 
-- rstan: one bar per chain, from rstan's iteration lines (keep `refresh`
-  above 0; the default prints every 10%).
-- JAGS: rjags draws a text bar only in interactive sessions, and jagsUI
-  turns it off for parallel chains. In the monitored workers (only there)
-  it is switched on and written straight to the worker log. One bar for
-  burn-in (if `n.burnin > 0`) and one for sampling per chain; adaptation is
-  shown as "adapting 40%" but not counted, because whether JAGS adapts
+Good to know:
+
+- rstan: keep rstan's `refresh` above 0 (its default prints every 10%).
+- JAGS normally draws no progress bar in parallel chains. In the monitored
+  workers (only there) it is switched on. Adaptation is shown as
+  "adapting 40%" but not counted as a bar, because whether JAGS adapts
   depends on the model.
-- Only workers started with `parallel::makeCluster()` while the code runs
-  are monitored. Chains run in the main session (`cores = 1`,
-  `parallel = FALSE`) are not.
-- rjags used in your own cluster code: `monitored_cluster(engine = "jags")`.
-  rstan in your own cluster code: `monitored_cluster(engine = "stan")`.
-- R2jags `jags.parallel()`: always runs a burn-in, so `bars_total` = chains
-  x 2. (R2jags itself evaluates `n.iter`, `n.burnin` etc. inside the
-  workers: pass plain numbers, or objects listed in `export_obj_names`.)
+- R2jags evaluates `n.iter`, `n.burnin` etc. inside the workers: pass
+  plain numbers, or list the objects in `export_obj_names`.
+- Only workers started while the code runs are monitored. Chains run in
+  the main session (`cores = 1`, `parallel = FALSE`) are not.
 - Not covered: cmdstanr (it runs CmdStan programs, not R workers).
 
-## What the window shows
+### 4. Looking at a run later, or from another R session
+
+```r
+run_status("monitor_logs/set1")          # prints the same screen as the monitor
+s <- run_status("monitor_logs/set1")
+s$state                                  # "running", "done", "error", "interrupted", "stopped"
+s$workers                                # one row per worker: progress, time left, ...
+run_status("monitor_logs/set1", show_notes = TRUE, max_messages = Inf)   # with all messages
+
+attach_monitor("monitor_logs/set1")      # reopen a monitor you closed
+```
+
+This works from any R session, also on a server without a screen.
+`monitored_cluster(..., open_window = FALSE)` starts no monitor at all; you
+can then look with `run_status()` whenever you like.
+
+### 5. Notifications
+
+Off by default. A pop-up when the run fails, stops, stalls or finishes:
+
+```r
+cl <- monitored_cluster(3, notify = notify_popup())
+```
+
+Choose which events: `notify_on = c("error", "stopped", "stalled", "done")`.
+Any function can be used; it gets one `event` (a list with `type`,
+`message`, `run_name`, `time` and `log_dir`) and runs in the monitor's own
+R process, so it must not use objects from your session:
+
+```r
+to_file <- function(event) {
+  cat(format(event$time), event$type, event$message, "\n",
+      file = file.path(event$log_dir, "notifications.txt"), append = TRUE)
+}
+cl <- monitored_cluster(3, notify = to_file)
+```
+
+### 6. Another sampler: your own reader
+
+A reader turns the text of one worker log into progress. For a sampler
+that prints lines like `iteration 120 of 1000`:
+
+```r
+read_mine <- function(text) {
+  m <- regmatches(text, gregexpr("iteration [0-9]+ of [0-9]+", text))[[1]]
+  if (!length(m)) {
+    return(list(phase = "preparing",
+                bars = data.frame(label = character(0), marks = integer(0),
+                                  total = integer(0), done = logical(0))))
+  }
+  n <- as.integer(strsplit(sub("iteration ", "", m[length(m)]), " of ")[[1]])
+  list(phase = if (n[1] < n[2]) "sampling" else "between",
+       bars = data.frame(label = "", marks = n[1], total = n[2], done = n[1] >= n[2]))
+}
+register_reader("mine", read_mine)
+cl <- monitored_cluster(3, engine = "mine")
+```
+
+`phase` is one of `"starting"`, `"preparing"`, `"sampling"`, `"between"`;
+`bars` has one row per progress bar seen so far. The built-in readers
+`read_nimble()`, `read_stan()` and `read_jags()` are examples.
+
+### Writing your own nimble worker code: two things to send along
+
+`nimbleMCMC_parallel()` does this for you. If you write the worker code
+yourself (use case 1), remember that workers start as empty R sessions:
+
+- **Your own nimbleFunctions** (e.g. a custom distribution): `source()`
+  their file inside the worker function, before the model is built.
+- **Switches used in `if()` in the model code**: nimble looks a name up in
+  `constants` first and then in the global environment. A switch that is
+  only in your global environment gives in a worker "Cannot evaluate
+  condition of 'if' statement". Put it into `constants`, or put it into
+  the worker's global environment (e.g.
+  `list2env(switches, envir = globalenv())` inside the worker function).
+
+---
+
+## What the monitor shows
 
 ```
 run: set1   engine: nimble   started 07 Dec 11:41
@@ -167,132 +320,193 @@ worker 2    ████████████████░░░░░░�
 worker 3    ░░░░░░░░░░░░░░░░░░░░░░░░   0%  bar 1/2   ERROR (see below)
 overall 66%   elapsed 3 min   left ~2 min   last log change 0 s ago
 STATUS: running
-```
 
-Watchdog: main R session gone ("STOPPED at 29%"), a worker process gone,
-errors and warnings from workers (with time), no progress for
-`stall_minutes`, a run stopped with Esc / the Stop button ("STOPPED BEFORE
-THE CHAINS FINISHED"; also when `stopCluster()` is called while a bar is
-still running), and "done" with the total time. The window stays open at
-the end. Closing it never affects the run.
-
-Messages from the workers are listed under the bars, each text once with
-the workers that printed it:
-
-```
 Messages from workers (notes hidden; show_notes = TRUE shows them):
-  workers 1-4          WARNING  package 'nimble' was built under R version 4.5.3
+  workers 1-2          WARNING  package 'nimble' was built under R version 4.5.3
   worker 3   11:52:07  ERROR    object 'N' not found
 ```
 
-- Errors and warnings are always shown: those the workers print and
-  nimble's own (`[Warning] ...`, warnings from compiled code).
-- nimble's `[Note] ...` lines only with `show_notes = TRUE` (default
-  `FALSE`; notes that run over several lines are joined).
-- At most `max_messages` lines (default 30): errors first, then the newest
-  warnings, then the newest notes. Long lines are cut at the window edge.
-  `status.txt` in the log folder always has all of them, uncut.
+- **Updates** every `refresh` seconds (default 30). Time left is an
+  estimate; early on it is marked as rough.
+- **Chain numbers**: with `nimbleMCMC_parallel()` each worker shows the
+  run's own chain numbers (e.g. "chain 3").
+- **Watchdog**: the status line and warnings say when the main R session
+  is gone ("STOPPED at 29%"), a worker process is gone, a worker had an
+  error, there was no progress for `stall_minutes`, or the run was stopped
+  with Esc / the Stop button ("STOPPED BEFORE THE CHAINS FINISHED"; also
+  when `stopCluster()` is called while a chain is still running). At the
+  end it shows "done" with the total time. The monitor stays open until
+  you close it.
+- **Messages**: each text is shown once, with the workers that printed it.
+  Errors and warnings are always shown (also nimble's own `[Warning]`
+  lines). nimble's `[Note]` lines only with `show_notes = TRUE`. At most
+  `max_messages` lines (default 30): errors first, then the newest
+  warnings, then the newest notes. `status.txt` in the log folder always
+  has all of them.
+- **Short runs**: nimble prints no progress bar for fewer than 55
+  iterations. A worker then shows "chain k - sampling (no progress bar)",
+  and 100% once the run is done.
 
-Short runs: nimble prints no progress bar for fewer than 55 iterations. A
-worker then shows "chain k - sampling (no progress bar)" while it samples,
-and every worker that finished without an error shows 100% when the run is
-done ("overall 100% (all finished)").
+---
+
+## All settings
+
+`monitored_cluster()`, `monitored_run()` and `nimbleMCMC_parallel()` share
+these settings (all optional):
+
+| setting | default | meaning |
+|---|---|---|
+| `run_name` | date and time | name shown in the monitor |
+| `log_dir` | `monitor_logs/<run_name>` | folder for the logs (in the working directory) |
+| `refresh` | `30` | seconds between monitor updates |
+| `stall_minutes` | `60` | warn when no progress for this long |
+| `bars_per_worker` | unknown | progress bars each worker will show (not in `nimbleMCMC_parallel()`) |
+| `bars_total` | unknown | progress bars of the whole run (instead of `bars_per_worker`; not in `nimbleMCMC_parallel()`) |
+| `notify` | none | function called on events, e.g. `notify_popup()` |
+| `notify_on` | all four | events for `notify`: `"error"`, `"stopped"`, `"stalled"`, `"done"` |
+| `show_notes` | `FALSE` | also show the sampler's notes |
+| `max_messages` | `30` | message lines on screen (`Inf`: all) |
+| `open_window` | `TRUE` | `FALSE`: start no monitor |
+
+`monitored_cluster()` also has `engine` (`"nimble"`, `"stan"`, `"jags"` or
+your own) and passes everything else (e.g. `outfile`) on to
+`parallel::makeCluster()`. `monitored_run()` needs `engine`.
+`nimbleMCMC_parallel()` works out the number of bars itself.
+
+Where the monitor opens, for the whole R session:
+
+```r
+options(parallelobserver.window = "auto")       # default: RStudio Terminal tab, else own window
+options(parallelobserver.window = "window")     # always its own window
+options(parallelobserver.window = "minimized")  # own window, started minimized
+options(parallelobserver.window = "rstudio")    # RStudio Terminal tab
+```
+
+The RStudio tab lives as long as RStudio does; if RStudio closes, the tab
+goes too (the logs stay; `attach_monitor()` shows them again). A separate
+window survives the R session.
+
+---
+
+## Mac, Linux and servers
+
+Written, but **not tested yet** on these systems.
+
+- **Mac**: the monitor opens in the Terminal app. Another app:
+  `options(parallelobserver.terminal = "iTerm")`.
+- **Linux desktop**: the first terminal program found
+  (`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`,
+  `mate-terminal`, `kitty`, `alacritty`, `wezterm`, `foot`, `xterm`; the
+  `TERMINAL` environment variable first). Another one:
+  `options(parallelobserver.terminal = c("tilix", "-e"))`.
+- **No screen** (a server over SSH), or no terminal program: the monitor
+  runs in the background and draws nothing. It still writes `status.txt`
+  at every update, sends notifications, and ends with the run. Look with
+  `run_status(log_dir)`, or in a shell with
+  `watch -n 30 cat <log_dir>/status.txt`. If it fails, the reason is in
+  `monitor_problem.txt`.
+- **RStudio (also RStudio Server)**: the monitor opens in the Terminal
+  pane, the same as on Windows.
+
+Worth checking on these machines: the window opens and survives the R
+session, the bars look right, Enter closes it, the watchdog notices a
+killed R session, and the background mode on a server.
+
+---
 
 ## How it works
 
-- Each worker writes its output to `worker_<k>.log` (`sink(split = TRUE)`, so
-  a `makeCluster(outfile = ...)` log keeps working).
-- Every call sent to a worker is wrapped so that errors and warnings are
-  written to that worker's log as `[observer] <time> ERROR: ...` lines; the
-  results and the errors your code sees are unchanged.
-- The monitor is a plain `Rscript` (`inst/scripts/monitor_main.R`) that only
-  reads files. On Windows it draws each screen with one `cmd` call that
-  prints a prepared file: R's own console output waits on the console for
-  every small piece and took up to 8 s while the run kept the computer
-  busy. Updates come every `refresh` seconds, counted from the start of
-  the previous one.
-- Where the monitor is shown, `options(parallelobserver.window = ...)`:
-  `"auto"` (default) = a new tab in RStudio's Terminal pane when the run
-  starts from the RStudio console (`rstudioapi::terminalExecute()`; the same
-  on Windows, Mac and Linux, no PowerShell), otherwise its own window;
-  `"rstudio"`, `"window"`, or `"minimized"` (own window, started
-  minimized). If the Terminal pane can't be used, a window opens instead.
-  The RStudio tab lives as long as RStudio: if RStudio itself closes or
-  crashes, the tab goes too (the run's logs stay; `attach_monitor()` shows
-  them again). In the tab the screen is redrawn in place with terminal
-  codes (RStudio's terminal ignores `cls`), and at the end the tab keeps
-  the last screen until you close it (it takes no input, so no "Press
-  Enter"). A separate window is started on Windows through Windows'
-  process service (WMI, via PowerShell), because a window started with
-  `start` from R is closed when that R session ends; it survives the R
-  session.
-- Mac and Linux outside RStudio (`R/monitor_unix.R`, not tested yet):
-  - Mac: the monitor command goes into `monitor.command` in the log folder,
-    opened with `open -a Terminal` (no permission prompt). Another app:
-    `options(parallelobserver.terminal = "iTerm")`.
-  - Linux: the first terminal program found among `x-terminal-emulator`,
-    `gnome-terminal`, `konsole`, `xfce4-terminal`, `mate-terminal`,
-    `kitty`, `alacritty`, `wezterm`, `foot`, `xterm` (the `TERMINAL`
-    environment variable first, if it names one of them), started with
-    `setsid` so it does not depend on the R session. Another program:
-    `options(parallelobserver.terminal = c("tilix", "-e"))` (the program
-    and the words before the command).
-  - No screen (a server over SSH, no `DISPLAY`), or no terminal program:
-    the monitor runs in the background (`nohup`) and draws nothing. It
-    still writes `status.txt` at every update, sends notifications, and ends
-    by itself with the run. Look with `run_status(log_dir)`, or in a shell
-    `watch -n 30 cat <log_dir>/status.txt`. If it fails, the reason is in
-    `monitor_problem.txt`.
-  - The screen is cleared with terminal codes; process checks use `ps`
-    (finished "zombie" processes count as gone); `notify_popup()` shows an
-    alert on Mac and a `notify-send` notification on Linux.
-  - Worth checking on these machines: the window opens and survives the R
-    session, the bars look right, Enter closes it, the watchdog notices a
-    killed R session, and the background mode on a server.
-- `monitored_run()`: while the code runs, every new worker started with
-  `makeCluster()` first runs a small setup (`worker_setup.rds`, passed on
-  its command line through parallel's `rscript_args` default, which is put
-  back afterwards). It takes the next free number (`slots/<k>`), opens
-  `worker_<k>.log` and logs errors and warnings like above
-  (`R/worker_setup.R`). The monitor counts the logs, so the number of
-  workers need not be known in advance.
-- Readers turn a log into progress, one per engine (`R/readers.R`,
-  `R/readers_stan_jags.R`). Add one with `register_reader("engine", fun)`.
+1. **Logs.** Each worker sends everything it prints to its own file
+   `worker_<k>.log` in the log folder (`sink(split = TRUE)`, so a
+   `makeCluster(outfile = ...)` log keeps working too).
+2. **Errors.** Every call sent to a worker is wrapped so that its errors
+   and warnings are also written to the log, as lines starting with
+   `[observer]`. Your results, and the errors your code sees, are
+   unchanged.
+3. **Monitor.** A separate `Rscript` (`inst/scripts/monitor_main.R`) reads
+   the logs every `refresh` seconds, turns them into progress with a
+   reader per sampler, checks whether the R processes are still alive, and
+   draws the screen. It remembers when it saw each progress mark, which
+   gives the time left.
+4. **Samplers with their own workers** (`monitored_run()`): while the call
+   runs, every new worker first runs a small setup (passed on its command
+   line through parallel's `rscript_args` default, which is put back
+   afterwards). The setup takes the next free worker number, opens its log
+   and logs errors like above. The monitor counts the logs, so the number
+   of workers need not be known in advance.
+5. **Windows details.** The screen is drawn with one `cmd` call per update
+   (R's own console output was very slow while the run kept the computer
+   busy). A separate window is started through Windows' process service
+   (WMI, via PowerShell), so that it survives the R session; in RStudio
+   the Terminal tab is used instead and no PowerShell is involved.
 
-## Files in a run's log folder
+### Files in a run's log folder
 
 | file | written by | content |
 |---|---|---|
-| `run_info.dcf` | main session | run name, engine, process ids, settings |
+| `run_info.dcf` | main session | run name, sampler, process ids, settings |
 | `worker_<k>.log` | worker k | everything the worker prints |
-| `done` / `error` / `interrupted` | main session | end markers |
+| `done` / `error` / `interrupted` | main session | end markers (time and reason) |
 | `status.txt` | monitor | the latest screen as text, with all messages |
-| `monitor.command` | main session (Mac) | the script Terminal runs |
-| `monitor_problem.txt` | background monitor (Mac / Linux) | why it stopped, if it failed |
-| `monitor_state.rds` | monitor | timing memory (for time left) |
+| `monitor_state.rds` | monitor | its memory (for the time left) |
+| `notify.rds` | main session | the notification function, if any |
 | `worker_setup.rds`, `slots/` | `monitored_run()` | setup for new workers, worker numbers |
+| `monitor.command` | main session (Mac) | the script the Terminal app runs |
+| `monitor_problem.txt` | background monitor | why it stopped, if it failed |
+| `monitor_timing.log` | monitor (only with `options(parallelobserver.debug = TRUE)`) | how long each update took |
 
-## Development
+All of them are plain text except the `.rds` files, so you can open the
+logs with any editor.
+
+---
+
+## Where to find what in this folder
 
 ```
-Rscript dev/run_unit_tests.R                 # unit tests (no nimble needed)
-Rscript dev/scenarios/scenario.R normal      # tiny nimble model, 3 chains
+parallelobserver/
+├── README.md        this file
+├── DESCRIPTION      package name, version, dependencies
+├── NAMESPACE        which functions the package makes available
+├── LICENSE          MIT license
+├── R/               the package code (one topic per file; see R/README.md)
+├── inst/scripts/    monitor_main.R: the program the monitor runs
+├── tests/           automatic tests and the sample logs they use
+└── dev/             scripts for developers: run the tests, test runs with
+                     real samplers, manual checks (not part of the package)
+```
+
+Each of `R/`, `inst/`, `tests/` and `dev/` has its own README with more
+detail. Every R file starts with a short header (date, author, what is
+inside), and every function has a comment above it that explains what it
+does, its arguments and what it returns. The exported functions also have
+roxygen documentation (`#'` lines) with examples.
+
+Where to start reading:
+
+- How to use a function: the `#'` lines above it, in
+  `R/monitored_cluster.R` (`monitored_cluster()`, `run_with_monitor()`),
+  `R/monitored_run.R`, `R/nimble_parallel.R`, `R/status.R`
+  (`run_status()`), `R/monitor.R` (`attach_monitor()`, `notify_popup()`)
+  and `R/readers.R` (`register_reader()`).
+- How the monitor decides what to show: `R/status.R` and `R/format.R`.
+- How the logs are written: `R/worker_logging.R` and `R/worker_setup.R`.
+
+Test runs write their logs to `monitor_logs/` and `dev/scenarios/out/`;
+both are ignored by git.
+
+---
+
+## For developers: tests
+
+Run from the package folder:
+
+```
+Rscript dev/run_unit_tests.R                          # unit tests (no sampler needed, a few seconds)
+Rscript dev/test_stop_markers.R                       # how runs end, with real worker processes
+Rscript dev/test_code_version.R                       # the "old code version" warning
+Rscript dev/test_nimble_parallel.R                    # nimbleMCMC_parallel() vs nimbleMCMC() (compiles, a few min)
+Rscript dev/scenarios/scenario.R normal               # tiny nimble run with the monitor window
 Rscript dev/scenarios/engine_scenario.R jags_normal   # jagsUI, 3 chains on 2 cores
-Rscript dev/scenarios/engine_scenario.R stan_normal   # rstan, 2 chains
-Rscript dev/scenarios/engine_scenario.R r2jags_normal # R2jags, 3 chains on 2 workers
-Rscript dev/test_nimble_parallel.R            # nimbleMCMC_parallel() vs nimbleMCMC() (compiles, a few min)
 ```
 
-Scenarios: `normal`, `worker_error`, `kill_main`, `close_monitor`,
-`foreach_error`, `stall`; for rstan / jagsUI: `jags_normal`, `jags_error`,
-`jags_kill`, `stan_normal`, `stan_more` (3 chains on 2 cores),
-`r2jags_normal`.
-`Rscript dev/test_stop_markers.R` checks how runs
-end (done / stopped early) with real worker processes;
-`Rscript dev/test_code_version.R` checks the warning when an R session runs
-an older version of the code than the files on disk.
-
-After changing the code, reload it in an open R session
-(`pkgload::load_all()`) before the next run. Otherwise the session keeps the
-old version; `monitored_cluster()` warns about this and the monitor window
-shows a note.
+`dev/README.md` lists all scripts and test runs (scenarios).
