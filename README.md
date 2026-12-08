@@ -6,8 +6,8 @@ nowhere; this package gives every worker its own log file and shows them,
 refreshed every 30 s, in a tab of RStudio's Terminal pane (when you work in
 RStudio) or else in a separate window.
 
-Status: **nimble, rstan and rjags / jagsUI / R2jags on Windows**. Mac and Linux come
-next.
+Status: **nimble, rstan and rjags / jagsUI / R2jags, tested on Windows**.
+Mac and Linux are built but **not tested yet** (see "How it works" below).
 
 ## Use
 
@@ -150,6 +150,29 @@ the end. Closing it never affects the run.
   process service (WMI, via PowerShell), because a window started with
   `start` from R is closed when that R session ends; it survives the R
   session.
+- Mac and Linux outside RStudio (`R/monitor_unix.R`, not tested yet):
+  - Mac: the monitor command goes into `monitor.command` in the log folder,
+    opened with `open -a Terminal` (no permission prompt). Another app:
+    `options(parallelobserver.terminal = "iTerm")`.
+  - Linux: the first terminal program found among `x-terminal-emulator`,
+    `gnome-terminal`, `konsole`, `xfce4-terminal`, `mate-terminal`,
+    `kitty`, `alacritty`, `wezterm`, `foot`, `xterm` (the `TERMINAL`
+    environment variable first, if it names one of them), started with
+    `setsid` so it does not depend on the R session. Another program:
+    `options(parallelobserver.terminal = c("tilix", "-e"))` (the program
+    and the words before the command).
+  - No screen (a server over SSH, no `DISPLAY`), or no terminal program:
+    the monitor runs in the background (`nohup`) and draws nothing. It
+    still writes `status.txt` at every update, sends notifications, and ends
+    by itself with the run. Look with `run_status(log_dir)`, or in a shell
+    `watch -n 30 cat <log_dir>/status.txt`. If it fails, the reason is in
+    `monitor_problem.txt`.
+  - The screen is cleared with terminal codes; process checks use `ps`
+    (finished "zombie" processes count as gone); `notify_popup()` shows an
+    alert on Mac and a `notify-send` notification on Linux.
+  - Worth checking on these machines: the window opens and survives the R
+    session, the bars look right, Enter closes it, the watchdog notices a
+    killed R session, and the background mode on a server.
 - `monitored_run()`: while the code runs, every new worker started with
   `makeCluster()` first runs a small setup (`worker_setup.rds`, passed on
   its command line through parallel's `rscript_args` default, which is put
@@ -168,6 +191,8 @@ the end. Closing it never affects the run.
 | `worker_<k>.log` | worker k | everything the worker prints |
 | `done` / `error` / `interrupted` | main session | end markers |
 | `status.txt` | monitor | the latest screen as text |
+| `monitor.command` | main session (Mac) | the script Terminal runs |
+| `monitor_problem.txt` | background monitor (Mac / Linux) | why it stopped, if it failed |
 | `monitor_state.rds` | monitor | timing memory (for time left) |
 | `worker_setup.rds`, `slots/` | `monitored_run()` | setup for new workers, worker numbers |
 
