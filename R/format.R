@@ -25,7 +25,7 @@ fmt_dur <- function(secs) {
   sprintf("%.1f d", secs / 86400)
 }
 
-# One progress bar as text, e.g. "██████░░░░" or "[######----]".
+# One progress bar as text, e.g. a row of block characters, or "[######----]".
 # fraction: share done, 0 to 1 (NA counts as 0); width: number of
 # characters of the bar; ascii: TRUE for "#" and "-" instead of blocks.
 text_bar <- function(fraction, width = 24, ascii = FALSE) {
@@ -35,7 +35,9 @@ text_bar <- function(fraction, width = 24, ascii = FALSE) {
   if (ascii) {
     paste0("[", strrep("#", full), strrep("-", width - full), "]")
   } else {
-    paste0(strrep("█", full), strrep("░", width - full))
+    # blocks: full block (U+2588) and light shade (U+2591), written as escape
+    # codes so the code itself stays plain ASCII, as R packages should
+    paste0(strrep("\u2588", full), strrep("\u2591", width - full))
   }
 }
 
@@ -73,9 +75,10 @@ format_status <- function(x, ascii = use_ascii(), bar_width = 24,
   w <- x$workers
   B <- info$bars_per_worker
   # head: first line; rule: the line above and below the bars
+  # (the rule's character is U+2500, a horizontal line, written as an escape code)
   head <- sprintf("run: %s   engine: %s   started %s", info$run_name, info$engine,
                   format(info$start_time, "%d %b %H:%M"))
-  rule <- strrep(if (ascii) "-" else "─", 64)
+  rule <- strrep(if (ascii) "-" else "\u2500", 64)
 
   # one line per worker: number, label (e.g. "chain 2"), bar, percent,
   # which bar ("bar 2/3"), and what it is doing (phase)
