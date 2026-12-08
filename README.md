@@ -45,10 +45,57 @@ run_status("monitor_logs/set1")       # print the status in any R session
 `notify` can be any `function(event)`; `event` has `type`, `message`,
 `run_name`, `time` and `log_dir`. It runs in the monitor's own R process.
 
-### Moving a nimble run from one session to workers
+### nimble: `nimbleMCMC_parallel()` (the whole parallel run in one call)
 
-Workers start as empty R sessions. Two things that work in your own session
-then need to be sent along:
+Same arguments and same result as `nimble::nimbleMCMC()`, but the chains run
+in parallel worker processes, with the monitor:
+
+```r
+samples <- nimbleMCMC_parallel(
+  code = code, constants = constants, data = data, inits = inits,
+  monitors = c("mu", "sigma"), niter = 10000, nburnin = 2000, nchains = 4,
+  setSeed = 1:4, samplesAsCodaMCMC = TRUE,
+  run_name = "model1")                       # optional: name in the monitor
+```
+
+- It is a wrapper around nimble's own steps (`nimbleModel()`,
+  `configureMCMC()`, `buildMCMC()`, `compileNimble()`, `runMCMC()`), run in
+  each worker for its share of the chains. Each worker compiles once.
+  Updating nimble updates what runs.
+- Same chains as `nimbleMCMC()`: with `setSeed` and initial values for all
+  stochastic nodes (or an `inits` function), every chain is identical
+  (tested).
+- Sent to the workers automatically: your own nimbleFunctions used in the
+  model or in `configure` (distributions, functions, samplers; they are
+  defined again in each worker from their definition), switches used in
+  `if()` in the model code, objects used by an `inits` function, and
+  attached packages whose functions the model uses.
+- Your own MCMC configuration: `configure = function(conf) { conf$addSampler(...) }`
+  runs in every worker between `configureMCMC()` and `buildMCMC()`;
+  arguments of `configureMCMC()` (e.g. `monitors2`, `thin2`) can be given
+  directly.
+- If something is not found: `export = c("name")`, or
+  `worker_setup = function() source("R/my_functions.R")` (also for
+  distributions registered by hand with `registerDistributions()`).
+- `ncores` (default: one per chain, at most the cores minus one); more
+  chains than workers are dealt out in turn.
+- `summary = TRUE` and `WAIC = TRUE` use all chains together. WAIC is
+  computed after sampling from the saved samples (nimble's
+  `calculateWAIC()`), so `monitors` must include the stochastic nodes the
+  data depend on; this is checked before sampling starts. `nimbleMCMC()`
+  computes WAIC while sampling instead, so with `thin > 1` the values can
+  differ slightly.
+- Esc / Stop or an error also stops the worker processes.
+- Not supported: a `model` object instead of `code` (it cannot be moved to
+  another process).
+
+`dev/examples/impala_run_everything_monitored.R` uses it for a real model.
+
+### Moving a nimble run from one session to workers yourself
+
+`nimbleMCMC_parallel()` does this for you. If you write your own worker
+code instead: workers start as empty R sessions. Two things that work in
+your own session then need to be sent along:
 
 - **Your own nimbleFunctions** (e.g. a custom distribution): `source()` their
   file inside the worker function, before the model is built.
@@ -58,8 +105,6 @@ then need to be sent along:
   gives in a worker "Cannot evaluate condition of 'if' statement". Put it into
   `constants`, or put the values into the worker's global environment (e.g.
   `list2env(toggles, envir = globalenv())` inside the worker function).
-
-`dev/examples/impala_run_everything_monitored.R` does both for a real model.
 
 ### rstan, jagsUI and R2jags (they start their own workers)
 
@@ -204,6 +249,7 @@ Rscript dev/scenarios/scenario.R normal      # tiny nimble model, 3 chains
 Rscript dev/scenarios/engine_scenario.R jags_normal   # jagsUI, 3 chains on 2 cores
 Rscript dev/scenarios/engine_scenario.R stan_normal   # rstan, 2 chains
 Rscript dev/scenarios/engine_scenario.R r2jags_normal # R2jags, 3 chains on 2 workers
+Rscript dev/test_nimble_parallel.R            # nimbleMCMC_parallel() vs nimbleMCMC() (compiles, a few min)
 ```
 
 Scenarios: `normal`, `worker_error`, `kill_main`, `close_monitor`,
