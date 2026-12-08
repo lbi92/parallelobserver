@@ -9,8 +9,10 @@
 #          "between"   - the latest bar is finished (next chunk/chain may follow)
 #   bars:  data.frame, one row per progress bar seen, in order, with columns
 #          label (e.g. "chain 2" or ""), marks, total, done (TRUE/FALSE)
-#   note:  optional short text shown instead of "preparing" (e.g.
-#          "adapting 40%")
+#   note:  optional short text shown instead of "preparing" / "sampling"
+#          (e.g. "adapting 40%")
+#   messages: optional data.frame(type, message) of the sampler's own notes
+#          and warnings in the log, in order (type "NOTE" or "WARNING")
 #
 # New engines: write such a function and call register_reader("name", fun).
 # Nothing else in the package needs to change.
@@ -56,17 +58,28 @@ strip_observer_lines <- function(text) {
 #' and then `|`, one `-` per step and a closing `|`. In nimble 1.4.1 the
 #' bar has 55 steps (the ruler is 57 characters wide; total = width - 2), so
 #' the total is taken from the ruler rather than fixed. With `niter` below
-#' 55 nimble prints no bar at all. `runMCMC()` prints `running chain k...`
-#' before each chain; that becomes the label.
+#' 55 nimble prints no bar at all; then `running chain k...` (printed by
+#' `runMCMC()` before each chain) still shows that sampling has started.
+#' `running chain k...` also becomes the bar's label. nimble's own notes and
+#' warnings (`[Note] ...`, `[Warning] ...`) are returned as `messages`.
 #'
 #' @param text Text of one worker log.
 #' @export
 read_nimble <- function(text) {
   text <- gsub("\r\n?", "\n", text)
+  messages <- nimble_messages(text)
   rulers <- gregexpr("\\|-+\\|-+\\|-+\\|-+\\|", text)[[1]]
   if (rulers[1] == -1) {
     has_output <- grepl("[^[:space:]]", text)
-    return(list(phase = if (has_output) "preparing" else "starting", bars = empty_bars()))
+    chain <- regmatches(text, gregexpr("running chain [0-9]+", text))[[1]]
+    if (length(chain)) {
+      # sampling without a progress bar (a short run)
+      return(list(phase = "sampling", bars = empty_bars(), messages = messages,
+                  note = paste(sub("running ", "", chain[length(chain)]),
+                               "- sampling (no progress bar)")))
+    }
+    return(list(phase = if (has_output) "preparing" else "starting", bars = empty_bars(),
+                messages = messages))
   }
   starts <- as.integer(rulers)
   widths <- attr(rulers, "match.length")
@@ -108,7 +121,36 @@ read_nimble <- function(text) {
     prev_end <- bar_end
   }
   phase <- if (bars$done[n]) "between" else "sampling"
-  list(phase = phase, bars = bars)
+  list(phase = phase, bars = bars, messages = messages)
+}
+
+# nimble's own notes and warnings in a log, in order. nimble writes
+#   "  [Note] ..." and "  [Warning] ..." (a long one goes on over indented
+#   lines, e.g. "         To see which variables ..."), and from compiled
+#   code "Warning: ...", "Run-time warning: ...", "Warning from C++: ...".
+# R's "Warning message:" is not one of them (this package logs R warnings
+# itself, see worker_logging.R).
+nimble_messages <- function(text) {
+  none <- data.frame(type = character(0), message = character(0), stringsAsFactors = FALSE)
+  if (!grepl("[Note]", text, fixed = TRUE) && !grepl("arning", text, fixed = TRUE)) return(none)
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
+  tag <- "^[[:space:]]*\\[(Note|Warning)\\][[:space:]]*"
+  cpp <- "^[[:space:]]*(Run-time [Ww]arning|Warning from C\\+\\+|[Ww]arning):"
+  is_tag <- grepl(tag, lines)
+  is_cpp <- !is_tag & grepl(cpp, lines)
+  starts <- which(is_tag | is_cpp)
+  if (!length(starts)) return(none)
+  type <- ifelse(grepl("^[[:space:]]*\\[Note\\]", lines[starts]), "NOTE", "WARNING")
+  msg <- ifelse(is_tag[starts], sub(tag, "", lines[starts]), trimws(lines[starts]))
+  # continuation lines: indented by 4 or more spaces, not a new message
+  for (i in seq_along(starts)) {
+    j <- starts[i] + 1L
+    while (j <= length(lines) && grepl("^ {4,}[^[:space:]]", lines[j]) && !is_tag[j] && !is_cpp[j]) {
+      msg[i] <- paste(msg[i], trimws(lines[j]))
+      j <- j + 1L
+    }
+  }
+  data.frame(type = type, message = trimws(msg), stringsAsFactors = FALSE)
 }
 
 # Lines this package wrote about errors / warnings, per worker log
