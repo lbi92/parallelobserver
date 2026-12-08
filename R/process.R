@@ -5,7 +5,7 @@
 # A full `tasklist` can take 10+ seconds on a busy machine, so we ask only
 # for the program names we need (e.g. "Rscript.exe", "rsession.exe"), or
 # for single process ids; each such call takes well under a second.
-# Mac/Linux: `ps`.
+# Mac/Linux: `ps` (see parse_ps_output()).
 #
 # Process ids get reused, so we also compare the program name that was
 # recorded at the start.
@@ -42,13 +42,29 @@ process_table <- function(names = NULL, pids = NULL) {
     tab <- do.call(rbind, parts)
     return(tab[!duplicated(tab$pid), , drop = FALSE])
   }
-  out <- tryCatch(suppressWarnings(system2("ps", c("-A", "-o", "pid=,comm="),
+  # Mac / Linux (not tested on those machines yet)
+  out <- tryCatch(suppressWarnings(system2("ps", c("-A", "-o", "pid=,stat=,comm="),
                                            stdout = TRUE, stderr = FALSE)),
                   error = function(e) NULL)
   if (is.null(out) || !length(out)) return(NULL)
-  out <- trimws(out)
-  data.frame(pid = suppressWarnings(as.integer(sub(" .*$", "", out))),
-             name = basename(sub("^[0-9]+ +", "", out)), stringsAsFactors = FALSE)
+  parse_ps_output(out)
+}
+
+# Lines of `ps -A -o pid=,stat=,comm=`: "  812 Ss   /usr/lib/R/bin/exec/R".
+# Mac gives the full path of the program (which may contain spaces), Linux
+# the program name (at most 15 characters); either way the name is the last
+# part. A "zombie" (state Z) has ended and only waits to be collected by its
+# parent: it does not count as running.
+parse_ps_output <- function(lines) {
+  lines <- trimws(lines)
+  m <- regmatches(lines, regexec("^([0-9]+)[[:space:]]+([^[:space:]]+)[[:space:]]+(.+)$", lines))
+  m <- m[lengths(m) == 4]
+  if (!length(m)) return(data.frame(pid = integer(0), name = character(0), stringsAsFactors = FALSE))
+  pid <- as.integer(vapply(m, `[`, "", 2))
+  stat <- vapply(m, `[`, "", 3)
+  name <- basename(vapply(m, `[`, "", 4))
+  keep <- !startsWith(stat, "Z")
+  data.frame(pid = pid[keep], name = name[keep], stringsAsFactors = FALSE)
 }
 
 # Returns TRUE / FALSE per pid, or NA when the check itself failed
