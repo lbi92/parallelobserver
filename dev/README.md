@@ -36,10 +36,3 @@ user would write; the only change is the package's function. The cases
 `kill_main`, `close_monitor` and `stall` are the same run as `normal`: the
 tester kills the main R process, closes the monitor or freezes a worker by
 hand while it runs, and checks what the monitor shows.
-
-## examples/
-
-Example scripts from real research projects, which use
-`nimbleMCMC_parallel()` with large models. They need those projects' files
-and do not run on their own; they are not meant to be shared with the
-package.

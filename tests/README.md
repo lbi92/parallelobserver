@@ -24,6 +24,7 @@ with an error. The tests use `stopifnot()` (no test framework needed).
 | `test_open_monitor.R` | Where the monitor opens (RStudio Terminal tab or own window, the option `parallelobserver.window`) and the command line that starts it. Nothing is opened. |
 | `test_unix.R` | The Mac / Linux parts that can be tested on any system: is there a screen, which terminal program, reading `ps`, the Mac script file, the background monitor. |
 | `test_nimble_parallel_parts.R` | The parts of `nimbleMCMC_parallel()` that need no workers: splitting chains, seeds, putting results together, finding what the workers need, re-defining nimbleFunctions (this last part only when nimble is installed). |
+| `test_requirements.R` | The message for a missing package (with the install command), which package each sampler needs, and that `monitored_run()` stops before starting anything when it is missing. Installs nothing. |
 
 ## fixtures/
 
