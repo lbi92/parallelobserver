@@ -55,7 +55,7 @@ of its folder:
 
 ```r
 # Option A: install it from GitHub (needs the remotes package)
-remotes::install_github("<github-user>/parallelobserver")
+remotes::install_github("lbi92/parallelobserver")
 library(parallelobserver)
 
 # Option B: install it from a copy of the folder
@@ -348,18 +348,31 @@ yourself (use case 1), remember that workers start as empty R sessions:
 
 ## What the monitor shows
 
+A run with 3 workers and 2 bars per worker (`bars_per_worker = 2`), in
+which worker 3 stopped with an error:
+
 ```
 run: set1   engine: nimble   started 07 Dec 11:41
-worker 1    ███████████████░░░░░░░░░  65%  bar 2/2   sampling
-worker 2    ████████████████░░░░░░░░  65%  bar 2/2   sampling
-worker 3    ░░░░░░░░░░░░░░░░░░░░░░░░   0%  bar 1/2   ERROR (see below)
-overall 66%   elapsed 3 min   left ~2 min   last log change 0 s ago
+----------------------------------------------------------------
+worker 1    [###############---------]  65%  bar 2/2   sampling
+worker 2    [################--------]  66%  bar 2/2   sampling
+worker 3    [------------------------]   0%  bar 1/2   ERROR (see below)
+----------------------------------------------------------------
+overall 44%   elapsed 4 min   left estimating...   last log change 0 s ago
 STATUS: running
 
-Messages from workers (notes hidden; show_notes = TRUE shows them):
-  workers 1-2          WARNING  package 'nimble' was built under R version 4.5.3
-  worker 3   11:52:07  ERROR    object 'N' not found
+! 1 error(s) in worker logs (see below).
+
+Messages from workers:
+  worker 3      11:42:07  ERROR   object 'N' not found
+  workers 1, 2  11:41:02  WARNING package 'nimble' was built under R version 4.5.3
 ```
+
+In consoles that can show them (RStudio's Terminal pane, Windows
+Terminal, most Mac and Linux terminals) the bars and lines are drawn with
+solid block characters instead of `#` and `-`. The time left says
+"estimating..." until every unfinished worker has shown enough progress;
+here worker 3 never will, because it stopped.
 
 - **Updates** every `refresh` seconds (default 30). Time left is an
   estimate; early on it is marked as rough.
@@ -499,15 +512,16 @@ logs with any editor.
 
 ```
 parallelobserver/
-├── README.md        this file
-├── DESCRIPTION      package name, version, dependencies
-├── NAMESPACE        which functions the package makes available (made by roxygen2)
-├── LICENSE          MIT license
-├── R/               the package code (one topic per file; see R/README.md)
-├── man/             the help pages (made by roxygen2 from the #' lines in R/)
-├── inst/scripts/    monitor_main.R: the program the monitor runs
-├── tests/           automatic tests and the sample logs they use
-└── dev/             scripts for developers: run the tests, test runs with
+|-- README.md        this file
+|-- DESCRIPTION      package name, version, dependencies
+|-- NAMESPACE        which functions the package makes available (made by roxygen2)
+|-- LICENSE          MIT license, in the short form R packages use
+|-- LICENSE.md       the full MIT license text (shown on GitHub)
+|-- R/               the package code (one topic per file; see R/README.md)
+|-- man/             the help pages (made by roxygen2 from the #' lines in R/)
+|-- inst/scripts/    monitor_main.R: the program the monitor runs
+|-- tests/           automatic tests and the sample logs they use
+`-- dev/             scripts for developers: run the tests, test runs with
                      real samplers, manual checks (not part of the package)
 ```
 
