@@ -90,11 +90,17 @@ launch_monitor_rstudio <- function(log_dir) {
 
 # Open the monitor where window_mode() says. The arguments after log_dir
 # are only there so the choice can be tested without opening anything.
-# Returns list(where = "rstudio" / "window", pid = process id or NA).
+# Returns list(where = "rstudio" / "window" / "background", pid = process
+# id or NA).
+#   Mac / Linux without a screen (e.g. a server over SSH), or when no
+#   window could be opened there: the monitor runs in the background.
 open_monitor <- function(log_dir, mode = window_mode(),
                          rstudio_ok = rstudio_terminal_available(),
                          open_rstudio = launch_monitor_rstudio,
-                         open_window = launch_monitor) {
+                         open_window = launch_monitor,
+                         unix = .Platform$OS.type != "windows",
+                         display_ok = has_display(),
+                         open_background = launch_monitor_background) {
   log_dir <- normalizePath(log_dir, winslash = "/")
   if (mode %in% c("auto", "rstudio")) {
     if (rstudio_ok) {
@@ -112,11 +118,22 @@ open_monitor <- function(log_dir, mode = window_mode(),
               "session; opening a separate window instead.")
     }
   }
-  list(where = "window", pid = open_window(log_dir))
+  if (!unix) return(list(where = "window", pid = open_window(log_dir)))
+  if (display_ok) {
+    pid <- tryCatch(open_window(log_dir), error = function(e) {
+      message("parallelobserver: could not open a window for the monitor (",
+              conditionMessage(e), ").")
+      FALSE
+    })
+    if (!isFALSE(pid)) return(list(where = "window", pid = pid))
+  }
+  list(where = "background", pid = open_background(log_dir))
 }
 
 # Start the monitor in its own window. Returns the process id of the new
 # window's process (NA if unknown).
+#
+# Mac / Linux: see launch_monitor_unix() in monitor_unix.R.
 #
 # Windows: the window is created through Windows' process service (WMI,
 # Win32_Process.Create). A window started with `start` from R is closed
@@ -155,11 +172,8 @@ launch_monitor <- function(log_dir) {
     shell(sprintf('start "parallel observer" %s', cmdline), wait = FALSE)
     return(NA_integer_)
   }
-  # Mac / Linux: not done yet (step 3 of the plan)
-  message("parallelobserver: opening a window is not supported on this system yet.\n",
-          "In another terminal run:  Rscript \"", script, "\" \"", log_dir, "\"\n",
-          "or in any R session: parallelobserver::run_status(\"", log_dir, "\")")
-  NA_integer_
+  # Mac / Linux: see monitor_unix.R
+  launch_monitor_unix(log_dir)
 }
 
 #' Reopen the monitor for a run
@@ -225,7 +239,8 @@ draw_screen <- function(lines, rstudio = FALSE) {
     }, error = function(e) FALSE, warning = function(w) FALSE)
     if (ok) return(invisible(TRUE))
   }
-  if (rstudio) {
+  if (rstudio || .Platform$OS.type != "windows") {
+    # in one piece: clearing and drawing together, no blank moment
     cat(ansi_clear, paste(lines, collapse = "\n"), "\n", sep = "")
   } else {
     clear_screen()
@@ -282,10 +297,12 @@ current_events <- function(st) {
   ev
 }
 
-# The loop that runs in the window (rstudio = TRUE: in RStudio's Terminal pane)
-monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE) {
+# The loop that runs in the window (rstudio = TRUE: in RStudio's Terminal
+# pane; background = TRUE: no window at all (Mac / Linux without a screen):
+# nothing is drawn, status.txt and notifications as usual)
+monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background = FALSE) {
   info <- read_run_info(log_dir)
-  set_window_title(paste("parallel observer:", info$run_name))
+  if (!background) set_window_title(paste("parallel observer:", info$run_name))
   state_file <- file.path(log_dir, "monitor_state.rds")
   state <- if (file.exists(state_file)) tryCatch(readRDS(state_file), error = function(e) NULL) else NULL
   notify <- NULL
@@ -338,7 +355,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE) {
     } else
       sprintf("updated %s, next in %s s. Closing the monitor does not affect the run.",
               format(Sys.time(), "%H:%M:%S"), format(info$refresh))
-    draw_screen(c(txt, "", footer), rstudio = rstudio)
+    if (!background) draw_screen(c(txt, "", footer), rstudio = rstudio)
     tick("drawn")
     write_quietly(function(f) writeLines(c(txt, "", paste("updated", format(Sys.time()))), f, useBytes = TRUE),
                   file.path(log_dir, "status.txt"))
@@ -352,7 +369,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE) {
     used <- as.numeric(difftime(Sys.time(), cycle_start, units = "secs"))
     Sys.sleep(max(info$refresh - used, info$refresh / 2))
   }
-  if (finished && !rstudio && interactive_console()) {
+  if (finished && !rstudio && !background && interactive_console()) {
     tick("waiting for Enter")
     try(readLines(file("stdin"), n = 1L), silent = TRUE)
     tick("Enter pressed")
@@ -365,12 +382,14 @@ interactive_console <- function() {
   !identical(Sys.getenv("PARALLELOBSERVER_NO_WAIT"), "1")
 }
 
-#' Notification as a pop-up message (Windows)
+#' Notification as a pop-up message
 #'
 #' Pass the result to `monitored_cluster(notify = notify_popup())` to get a
 #' pop-up when something happens (by default: an error, a stopped run, a
 #' stalled chain, or the end of the run). Notifications are off unless you
-#' ask for them. You can also pass your own function(event); `event` is a
+#' ask for them. Windows: a message box; Mac: an alert; Linux: a desktop
+#' notification (`notify-send`); without a screen only a message in the
+#' monitor. You can also pass your own function(event); `event` is a
 #' list with `type`, `message`, `run_name`, `time` and `log_dir`. It runs in
 #' the monitor's own R process, so it must not rely on objects from your
 #' session.
@@ -378,6 +397,21 @@ interactive_console <- function() {
 notify_popup <- function() {
   f <- function(event) {
     if (.Platform$OS.type != "windows") {
+      # Mac: an alert that stays until clicked; Linux: a desktop
+      # notification (notify-send). Not tested on those machines yet.
+      title <- paste("parallel observer:", event$run_name)
+      if (identical(unname(Sys.info()["sysname"]), "Darwin")) {
+        esc <- function(x) gsub('"', '\\\\"', gsub("\\\\", "\\\\\\\\", gsub("[\r\n]", " ", x)))
+        script <- sprintf('display alert "%s" message "%s"', esc(title), esc(event$message))
+        system2("osascript", c("-e", shQuote(script)), stdout = FALSE, stderr = FALSE, wait = FALSE)
+        return(invisible(TRUE))
+      }
+      if (nzchar(Sys.which("notify-send")) &&
+          (nzchar(Sys.getenv("DISPLAY")) || nzchar(Sys.getenv("WAYLAND_DISPLAY")))) {
+        system2("notify-send", c("-u", "critical", shQuote(title), shQuote(event$message)),
+                stdout = FALSE, stderr = FALSE, wait = FALSE)
+        return(invisible(TRUE))
+      }
       message("[notify] ", event$message)
       return(invisible(FALSE))
     }
