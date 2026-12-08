@@ -14,10 +14,19 @@
 #' @param state Monitor memory; default: what the monitor window saved.
 #' @param now Current time (for testing).
 #' @param check_processes Check whether main and worker processes still run.
+#' @param show_notes,max_messages Override the run's settings for showing
+#'   the workers' messages (see [monitored_cluster()]), e.g.
+#'   `run_status(log_dir, show_notes = TRUE, max_messages = Inf)`.
 #' @return An object of class `observer_status`; print it to see the screen.
 #' @export
-run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes = TRUE) {
+run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes = TRUE,
+                       show_notes = NULL, max_messages = NULL) {
   info <- read_run_info(log_dir)
+  if (!is.null(show_notes) || !is.null(max_messages)) {
+    check_message_settings(show_notes %||% FALSE, max_messages %||% 30)
+    if (!is.null(show_notes)) info$show_notes <- show_notes
+    if (!is.null(max_messages)) info$max_messages <- max_messages
+  }
   if (is.null(state)) {
     f <- file.path(log_dir, "monitor_state.rds")
     state <- if (file.exists(f)) tryCatch(readRDS(f), error = function(e) NULL) else NULL
@@ -77,6 +86,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
 
   workers <- vector("list", n_workers)
   events <- list()
+  sampler_msgs <- list()   # the sampler's own notes / warnings (e.g. nimble's [Note])
   for (k in seq_len(n_workers)) {
     ws <- worker_memory(state, k) %||% new_worker_state()
     text <- read_text(worker_log_file(log_dir, k))
@@ -98,6 +108,11 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     if (nrow(ev)) events[[length(events) + 1]] <- cbind(worker = k, ev)
     parsed <- tryCatch(reader(strip_observer_lines(text)),
                        error = function(e) list(phase = "unknown", bars = empty_bars()))
+    msgs <- parsed$messages
+    if (is.data.frame(msgs) && nrow(msgs)) {
+      sampler_msgs[[length(sampler_msgs) + 1]] <-
+        data.frame(worker = k, type = msgs$type, message = msgs$message, stringsAsFactors = FALSE)
+    }
     bars <- parsed$bars
     nb <- nrow(bars)
     cur <- if (nb) bars[nb, ] else NULL
@@ -159,9 +174,10 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
 
     # stalled? only while a bar is running or while preparing
     stalled <- FALSE
-    if (parsed$phase == "sampling") {
+    if (parsed$phase == "sampling" && nb > 0) {
       stalled <- since_mark > stall_secs
-    } else if (parsed$phase == "preparing") {
+    } else if (parsed$phase %in% c("preparing", "sampling")) {
+      # no bar to watch (e.g. nimble prints none for short runs): the log itself
       stalled <- as.numeric(difftime(now, ws$log_change_time %||% now, units = "secs")) > stall_secs
     }
 
@@ -180,6 +196,8 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   workers <- if (n_workers) do.call(rbind, workers) else empty_workers()
   events <- if (length(events)) do.call(rbind, events) else
     data.frame(worker = integer(0), time = character(0), type = character(0), message = character(0))
+  sampler_msgs <- if (length(sampler_msgs)) do.call(rbind, sampler_msgs) else
+    data.frame(worker = integer(0), type = character(0), message = character(0))
 
   workers$alive <- worker_alive
   # Process gone while it still had work. Workers made by a sampler package
@@ -211,8 +229,24 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     run_state <- "running"
   }
 
+  # A run that ended normally ("done") has finished all its work, also
+  # where no progress bar was seen (e.g. nimble prints none for short runs,
+  # or a run so quick that no update caught the bar): every worker that
+  # took part and had no error is shown as finished.
+  if (run_state == "done" && n_workers > 0) {
+    fin <- workers$phase != "starting" & !workers$worker %in% errors$worker
+    workers$fraction[fin] <- 1
+    workers$phase[fin] <- "between"
+    workers$left_secs[fin] <- 0
+    workers$stalled[fin] <- FALSE
+    if (all(fin | workers$phase == "starting")) all_finished <- TRUE
+  }
+
   running <- run_state == "running"
-  if (!is.na(Tb) && Tb > 0) {
+  if (run_state == "done" && all_finished) {
+    overall <- 1
+    left_all <- NA_real_
+  } else if (!is.na(Tb) && Tb > 0) {
     # whole run: finished bars plus the running parts, out of bars_total
     busy <- workers$phase == "sampling"
     overall <- min(1, (sum(workers$bars_done) + sum(workers$fraction[busy])) / Tb)
@@ -257,6 +291,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
                  overall = overall, left_secs = left_all, rough = any(workers$rough),
                  all_finished = all_finished, last_log_change = last_change,
                  main_alive = main_alive, events = events, errors = errors,
+                 sampler_messages = sampler_msgs,
                  alerts = alerts, done = done, error = err, interrupted = intr,
                  memory = state),
             class = "observer_status")
