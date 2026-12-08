@@ -30,6 +30,9 @@ any other sampler that prints progress, through your own small "reader"
 **Status:** tested on Windows. Mac and Linux support is written but not
 tested yet (see "Mac, Linux and servers" below).
 
+> The package is at a very early stage of development. Suggestions for
+> improvement and contributions of code are very welcome.
+
 ---
 
 ## Contents
@@ -47,22 +50,54 @@ tested yet (see "Mac, Linux and servers" below).
 
 ## Install and load
 
-The package is not on CRAN. Use it straight from its folder, or install it
-once from the folder:
+The package is not on CRAN. Install it from GitHub, or use it from a copy
+of its folder:
 
 ```r
-# Option A: load it from the folder (needs the pkgload package)
-pkgload::load_all("path/to/parallelobserver")
+# Option A: install it from GitHub (needs the remotes package)
+remotes::install_github("<github-user>/parallelobserver")
+library(parallelobserver)
 
-# Option B: install it once, then load it like any package
+# Option B: install it from a copy of the folder
 install.packages("path/to/parallelobserver", repos = NULL, type = "source")
 library(parallelobserver)
+
+# Option C: load it straight from the folder, without installing
+# (needs the pkgload package; handy while changing the code)
+pkgload::load_all("path/to/parallelobserver")
 ```
 
-It needs only R (4.0 or newer) and the packages that come with R. The
-sampler you use (nimble, rstan, jagsUI, ...) must of course be installed.
-In RStudio the package `rstudioapi` is used to open the monitor in the
-Terminal pane (without it, the monitor opens in its own window).
+Once loaded, `?parallelobserver` opens the package's overview page, and
+every function has its own help page, e.g. `?monitored_cluster` or
+`?nimbleMCMC_parallel`.
+
+### Requirements
+
+Installing the package also installs the one extra package it always
+needs: `rstudioapi` (it opens the monitor in RStudio's Terminal pane). The
+rest comes with R (4.0 or newer).
+
+The samplers are **not** installed with it, because each user needs only
+the one they use. Install the one for your use case yourself:
+
+| you use | R packages to install | other software (install separately) |
+|---|---|---|
+| nimble (`nimbleMCMC_parallel()`, or your own nimble code) | `install.packages("nimble")` | a C++ compiler (see below) |
+| rstan | `install.packages("rstan")` | a C++ compiler (see below) |
+| jagsUI | `install.packages(c("rjags", "jagsUI"))` | the JAGS program, version 4: <https://mcmc-jags.sourceforge.io> |
+| R2jags | `install.packages(c("rjags", "R2jags"))` | the JAGS program, version 4 |
+| rjags in your own cluster code | `install.packages("rjags")` | the JAGS program, version 4 |
+| another sampler (your own reader) | that sampler's packages | - |
+
+C++ compiler (nimble and Stan compile every model): on Windows
+[Rtools](https://cran.r-project.org/bin/windows/Rtools/) (the version that
+matches your R), on a Mac the Xcode command line tools
+(`xcode-select --install` in the Terminal), on Linux the build tools (e.g.
+`sudo apt install build-essential`).
+
+If something is missing, `nimbleMCMC_parallel()` and `monitored_run()`
+stop before anything starts and say what to install. Nothing is installed
+automatically.
 
 If you change the package code while an R session has it loaded, load it
 again (`pkgload::load_all()`) before the next run. Otherwise the session
@@ -466,9 +501,10 @@ logs with any editor.
 parallelobserver/
 ├── README.md        this file
 ├── DESCRIPTION      package name, version, dependencies
-├── NAMESPACE        which functions the package makes available
+├── NAMESPACE        which functions the package makes available (made by roxygen2)
 ├── LICENSE          MIT license
 ├── R/               the package code (one topic per file; see R/README.md)
+├── man/             the help pages (made by roxygen2 from the #' lines in R/)
 ├── inst/scripts/    monitor_main.R: the program the monitor runs
 ├── tests/           automatic tests and the sample logs they use
 └── dev/             scripts for developers: run the tests, test runs with
@@ -479,11 +515,13 @@ Each of `R/`, `inst/`, `tests/` and `dev/` has its own README with more
 detail. Every R file starts with a short header (date, author, what is
 inside), and every function has a comment above it that explains what it
 does, its arguments and what it returns. The exported functions also have
-roxygen documentation (`#'` lines) with examples.
+roxygen documentation (`#'` lines) with examples; these become the help
+pages in `man/`.
 
 Where to start reading:
 
-- How to use a function: the `#'` lines above it, in
+- How to use a function: its help page (e.g. `?monitored_cluster`), or the
+  same text as `#'` lines above the function, in
   `R/monitored_cluster.R` (`monitored_cluster()`, `run_with_monitor()`),
   `R/monitored_run.R`, `R/nimble_parallel.R`, `R/status.R`
   (`run_status()`), `R/monitor.R` (`attach_monitor()`, `notify_popup()`)
@@ -510,3 +548,26 @@ Rscript dev/scenarios/engine_scenario.R jags_normal   # jagsUI, 3 chains on 2 co
 ```
 
 `dev/README.md` lists all scripts and test runs (scenarios).
+
+### Help pages and NAMESPACE
+
+`man/` and `NAMESPACE` are made by roxygen2 from the `#'` lines in `R/`;
+don't edit them by hand. After changing `#'` lines (or adding, renaming or
+exporting a function), run from the package folder:
+
+```r
+roxygen2::roxygenise()
+```
+
+and commit the changed files in `man/` and `NAMESPACE` too: installing from
+GitHub uses them as they are in the repository.
+
+### Building and checking the package
+
+```
+R CMD build .                                  # makes parallelobserver_<version>.tar.gz
+R CMD check --no-manual parallelobserver_*.tar.gz
+```
+
+`.Rbuildignore` keeps `dev/`, `tests/`, the folder READMEs and test logs
+out of the built package.
