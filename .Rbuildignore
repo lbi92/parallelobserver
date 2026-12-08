@@ -9,5 +9,6 @@
 ^monitor_logs$
 ^R/README\.md$
 ^inst/README\.md$
+^LICENSE\.md$
 ^.*\.tar\.gz$
 ^.*\.Rcheck$
