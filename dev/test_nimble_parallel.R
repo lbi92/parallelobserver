@@ -193,6 +193,29 @@ p7 <- nimbleMCMC_parallel(code, constants, data, inits = list(mu = 0), niter = 5
                           setSeed = TRUE, log_dir = log_for("case7"), open_window = FALSE)
 ok(identical(colnames(p7[[1]]), "mu"), "case 7: model without sigma node (switch FALSE used)")
 
+## 8: a run so short that nimble prints no progress bar (niter < 55), with
+##    show_notes = TRUE: done at 100%, not "interrupted"; notes once per text
+say("case 8: short run without progress bar, show_notes = TRUE")
+use_sigma_prior <- TRUE
+p8 <- nimbleMCMC_parallel(code, c(constants, unused_constant = 1), data, inits = inits4,
+                          niter = 50, nchains = 4, ncores = 2, setSeed = TRUE, show_notes = TRUE,
+                          run_name = "case8", log_dir = log_for("case8"), open_window = FALSE)
+ok(is.list(p8) && length(p8) == 4 && all(sapply(p8, nrow) == 50), "case 8: 4 chains of 50 draws")
+st8 <- run_status(log_for("case8"))
+txt8 <- format_status(st8, ascii = TRUE)
+ok(st8$state == "done" && all(st8$workers$fraction == 1) && st8$overall == 1,
+   paste("case 8: state", st8$state, "- all workers at 100%"))
+ok(any(grepl("overall 100%  \\(all finished\\)", txt8)), "case 8: 'overall 100% (all finished)'")
+ok(sum(grepl("workers 1, 2 +NOTE .*unused_constant", txt8)) == 1,
+   "case 8: the note about unused_constant shown once, for workers 1, 2")
+ok(!any(grepl("NOTE", format_status(run_status(log_for("case8"), show_notes = FALSE), ascii = TRUE))),
+   "case 8: run_status(show_notes = FALSE) hides the notes")
+monitor_loop(log_for("case8"), max_cycles = 1, background = TRUE)   # one monitor cycle, no window
+ok(any(grepl("unused_constant", readLines(file.path(log_for("case8"), "status.txt")))),
+   "case 8: status.txt has the notes")
+ok(workers_gone("case8"), "case 8: no worker processes left")
+if (st8$state != "done" || st8$overall != 1) cat(txt8, sep = "\n")
+
 cat("\n", if (length(failures)) paste(length(failures), "FAILED:\n ", paste(failures, collapse = "\n  "))
     else "all passed", "\n")
 say("total", round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1), "min")
