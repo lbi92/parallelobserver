@@ -7,3 +7,5 @@ monitor_logs/
 dev/scenarios/out/
 # rstan compiled model cache (rstan_options(auto_write = TRUE))
 dev/scenarios/*.rds
+# private example scripts and their results (kept local, never pushed)
+dev/examples/
