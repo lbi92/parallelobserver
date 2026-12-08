@@ -28,8 +28,11 @@
 #' @param notify Optional function called by the monitor when something
 #'   happens (see [notify_popup()]). `NULL` (default) = no notifications.
 #' @param notify_on Which events trigger `notify`.
-#' @param open_window `FALSE` to start no window (use `attach_monitor()` or
-#'   `run_status()` later).
+#' @param open_window `FALSE` to start no monitor (use `attach_monitor()` or
+#'   `run_status()` later). Where the monitor is shown: in RStudio a tab in
+#'   the Terminal pane, otherwise its own window; change it with
+#'   `options(parallelobserver.window = "rstudio" / "window" / "minimized")`
+#'   (default `"auto"`).
 #' @param ... Passed on to `parallel::makeCluster()` (e.g. `outfile`).
 #' @return The cluster object (class `observed_cluster` added).
 #' @export
@@ -144,8 +147,8 @@ start_monitor <- function(info, notify, open_window) {
                                               conditionMessage(e), call. = FALSE))
   }
   if (isTRUE(open_window)) {
-    mpid <- tryCatch(launch_monitor(log_dir), error = function(e) {
-      warning("parallelobserver: could not open the monitor window: ", conditionMessage(e),
+    mpid <- tryCatch(open_monitor(log_dir)$pid, error = function(e) {
+      warning("parallelobserver: could not open the monitor: ", conditionMessage(e),
               "\nThe run is not affected. Try attach_monitor(\"", log_dir, "\").", call. = FALSE)
       NA_integer_
     })
