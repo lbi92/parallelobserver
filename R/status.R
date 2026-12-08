@@ -108,6 +108,9 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     if (nrow(ev)) events[[length(events) + 1]] <- cbind(worker = k, ev)
     parsed <- tryCatch(reader(strip_observer_lines(text)),
                        error = function(e) list(phase = "unknown", bars = empty_bars()))
+    # the run's chain numbers instead of the sampler's own count (from the
+    # [observer] line nimbleMCMC_parallel() writes; the reader does not see it)
+    parsed <- relabel_chains(parsed, worker_chain_ids(text))
     msgs <- parsed$messages
     if (is.data.frame(msgs) && nrow(msgs)) {
       sampler_msgs[[length(sampler_msgs) + 1]] <-
@@ -326,4 +329,34 @@ new_worker_state <- function() {
        last_marks = 0L, last_mark_time = NULL, log_size = NULL,
        log_change_time = NULL, bar_durations = numeric(0), seen_before = FALSE,
        pid = NULL)
+}
+
+# The run's chain numbers of one worker, from the line nimbleMCMC_parallel()
+# writes at the start of each worker log ("[observer] this worker runs chain 2"
+# or "... runs chains 1, 3"); NULL when there is none (the user's own code)
+worker_chain_ids <- function(text) {
+  m <- regmatches(text, regexpr("this worker runs chains? [0-9][0-9, ]*", text))
+  if (!length(m)) return(NULL)
+  ids <- suppressWarnings(as.integer(strsplit(trimws(sub(".*runs chains? ", "", m)), ",[[:space:]]*")[[1]]))
+  if (anyNA(ids)) NULL else ids
+}
+
+# A reader's "chain k" (label of a bar, or in the note) counts the chains of
+# one sampler call in one worker from 1 (nimble's runMCMC(): every worker says
+# "chain 1"). With the worker's chain numbers known (chain_ids), "chain k"
+# becomes "chain <k-th of them>"; without, the reader's result is unchanged
+relabel_chains <- function(parsed, chain_ids) {
+  if (is.null(chain_ids)) return(parsed)
+  fix <- function(x) {
+    m <- regmatches(x, regexec("^chain ([0-9]+)", x))
+    vapply(seq_along(x), function(i) {
+      if (length(m[[i]]) < 2) return(x[i])
+      k <- as.integer(m[[i]][2])
+      if (k < 1 || k > length(chain_ids)) return(x[i])
+      sub("^chain [0-9]+", paste("chain", chain_ids[k]), x[i])
+    }, "")
+  }
+  if (is.data.frame(parsed$bars) && nrow(parsed$bars)) parsed$bars$label <- fix(parsed$bars$label)
+  if (is.character(parsed$note) && length(parsed$note) == 1) parsed$note <- fix(parsed$note)
+  parsed
 }
