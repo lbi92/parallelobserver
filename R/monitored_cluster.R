@@ -28,6 +28,13 @@
 #' @param notify Optional function called by the monitor when something
 #'   happens (see [notify_popup()]). `NULL` (default) = no notifications.
 #' @param notify_on Which events trigger `notify`.
+#' @param show_notes Also show the sampler's notes in the monitor (e.g.
+#'   nimble's `[Note]` lines: unused constants, model not fully
+#'   initialized, ...). Errors and warnings are always shown. Each message
+#'   is shown once, with the workers that printed it.
+#' @param max_messages How many messages from the workers the monitor shows
+#'   at most (errors first, then warnings, then notes; the newest of each).
+#'   All of them are in `status.txt` in the log folder.
 #' @param open_window `FALSE` to start no monitor (use `attach_monitor()` or
 #'   `run_status()` later). Where the monitor is shown: in RStudio a tab in
 #'   the Terminal pane, otherwise its own window; change it with
@@ -41,9 +48,11 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
                               bars_per_worker = NA, bars_total = NA,
                               notify = NULL,
                               notify_on = c("error", "stopped", "stalled", "done"),
+                              show_notes = FALSE, max_messages = 30,
                               open_window = TRUE, ...) {
   get_reader(engine)  # fail early on an unknown engine
   check_bar_counts(bars_per_worker, bars_total)
+  check_message_settings(show_notes, max_messages)
   warn_if_outdated()
   if (is.null(run_name)) run_name <- default_run_name()
   log_dir <- prepare_log_dir(log_dir, run_name)
@@ -77,7 +86,8 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
 
   tab <- process_table(pids = c(Sys.getpid(), pids))
   info <- new_run_info(run_name, engine, log_dir, refresh, stall_minutes, bars_per_worker,
-                       bars_total, notify_on, tab = tab)
+                       bars_total, notify_on, tab = tab, show_notes = show_notes,
+                       max_messages = max_messages)
   info$n_workers <- length(cl)
   info$worker_pids <- pids
   info$worker_name <- if (length(pids)) process_names(pids[1], tab) else ""
@@ -114,7 +124,8 @@ prepare_log_dir <- function(log_dir, run_name) {
 
 # Fields of run_info.dcf that do not depend on how the workers are made.
 new_run_info <- function(run_name, engine, log_dir, refresh, stall_minutes, bars_per_worker,
-                         bars_total, notify_on, tab = process_table(pids = Sys.getpid())) {
+                         bars_total, notify_on, tab = process_table(pids = Sys.getpid()),
+                         show_notes = FALSE, max_messages = 30) {
   list(
     run_name = run_name, engine = engine, log_dir = log_dir,
     n_workers = NA, start_time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
@@ -126,6 +137,8 @@ new_run_info <- function(run_name, engine, log_dir, refresh, stall_minutes, bars
     refresh = refresh, stall_minutes = stall_minutes,
     bars_per_worker = bars_per_worker, bars_total = bars_total,
     notify_on = paste(notify_on, collapse = " "),
+    show_notes = if (isTRUE(show_notes)) "TRUE" else "FALSE",
+    max_messages = max_messages,
     code_dir = package_code_dir(),
     # version of the code this session runs (see code_version.R)
     code_fingerprint = .code_state$fingerprint %||% "",
@@ -155,6 +168,16 @@ start_monitor <- function(info, notify, open_window) {
     if (!is.na(mpid)) { info$monitor_pid <- mpid; write_run_info(log_dir, info) }
   }
   invisible(info)
+}
+
+check_message_settings <- function(show_notes, max_messages) {
+  if (!is.logical(show_notes) || length(show_notes) != 1 || is.na(show_notes)) {
+    stop("show_notes must be TRUE or FALSE", call. = FALSE)
+  }
+  if (!is.numeric(max_messages) || length(max_messages) != 1 || is.na(max_messages) || max_messages < 0) {
+    stop("max_messages must be a number >= 0 (Inf: all)", call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 check_bar_counts <- function(bars_per_worker, bars_total) {
@@ -209,7 +232,9 @@ unfinished_workers <- function(log_dir) {
   w <- st$workers
   B <- st$info$bars_per_worker
   Tb <- st$info$bars_total %||% NA
-  busy <- w$phase == "sampling"
+  # a worker sampling without any bar (nimble prints none for short runs)
+  # cannot be judged from its log: not counted as busy
+  busy <- w$phase == "sampling" & w$bar > 0
   if (!is.na(Tb)) {
     # bars still missing somewhere: every worker that took part counts
     if (sum(w$bars_done) < Tb) busy <- busy | w$bar > 0

@@ -43,9 +43,11 @@ monitored_run <- function(expr, engine, log_dir = NULL, run_name = NULL,
                           bars_total = NA, bars_per_worker = NA,
                           notify = NULL,
                           notify_on = c("error", "stopped", "stalled", "done"),
+                          show_notes = FALSE, max_messages = 30,
                           open_window = TRUE) {
   get_reader(engine)  # fail early on an unknown engine
   check_bar_counts(bars_per_worker, bars_total)
+  check_message_settings(show_notes, max_messages)
   warn_if_outdated()
   if (is.null(run_name)) run_name <- default_run_name()
   log_dir <- prepare_log_dir(log_dir, run_name)
@@ -54,7 +56,7 @@ monitored_run <- function(expr, engine, log_dir = NULL, run_name = NULL,
   saveRDS(make_engine_worker_setup(log_dir, engine), setup_file)
 
   info <- new_run_info(run_name, engine, log_dir, refresh, stall_minutes, bars_per_worker,
-                       bars_total, notify_on)
+                       bars_total, notify_on, show_notes = show_notes, max_messages = max_messages)
   info$dynamic_workers <- "TRUE"
   start_monitor(info, notify, open_window)
 

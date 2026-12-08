@@ -80,8 +80,11 @@
 #'   model is built (e.g. `function() source("R/my_functions.R")`).
 #' @param export Optional character vector: names of further objects (in
 #'   `userEnv`) to send to the workers.
-#' @param run_name,log_dir,refresh,stall_minutes,notify,notify_on,open_window
-#'   For the monitor, as in [monitored_cluster()].
+#' @param run_name,log_dir,refresh,stall_minutes,notify,notify_on,open_window,show_notes,max_messages
+#'   For the monitor, as in [monitored_cluster()]. `show_notes = TRUE`
+#'   shows nimble's `[Note]` lines in the monitor (off by default; nimble's
+#'   warnings are always shown); `max_messages` (default 30) limits how many
+#'   messages it shows.
 #' @param userEnv Where the model's other objects are looked up (as in
 #'   `nimbleMCMC()`).
 #' @param ... Further arguments for [nimble::configureMCMC()] (e.g.
@@ -100,6 +103,7 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
                                 export = NULL, run_name = NULL, log_dir = NULL, refresh = 30,
                                 stall_minutes = 60, notify = NULL,
                                 notify_on = c("error", "stopped", "stalled", "done"),
+                                show_notes = FALSE, max_messages = 30,
                                 open_window = TRUE, userEnv = parent.frame(), ...) {
   if (!requireNamespace("nimble", quietly = TRUE)) stop("nimbleMCMC_parallel() needs the nimble package", call. = FALSE)
   # --- the same checks as nimbleMCMC() / runMCMC(), before anything starts
@@ -128,6 +132,7 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
   if (!is.null(configure) && !is.function(configure)) stop("configure must be a function(conf)", call. = FALSE)
   if (!is.null(worker_setup) && !is.function(worker_setup)) stop("worker_setup must be a function()", call. = FALSE)
   if (!is.null(export) && !is.character(export)) stop("export must be a character vector of names", call. = FALSE)
+  check_message_settings(show_notes, max_messages)
   conf_args <- list(...)
   if (length(conf_args) && (is.null(names(conf_args)) || any(!nzchar(names(conf_args))))) {
     stop("arguments in ... (for configureMCMC) must be named", call. = FALSE)
@@ -164,7 +169,8 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
 
   cl <- monitored_cluster(length(jobs), log_dir = log_dir, engine = "nimble", run_name = run_name,
                           refresh = refresh, stall_minutes = stall_minutes, bars_total = nchains,
-                          notify = notify, notify_on = notify_on, open_window = open_window)
+                          notify = notify, notify_on = notify_on, show_notes = show_notes,
+                          max_messages = max_messages, open_window = open_window)
   log_dir <- attr(cl, "log_dir")
   worker_pids <- tryCatch(read_run_info(log_dir)$worker_pids, error = function(e) integer(0))
   message("parallelobserver: ", nchains, " chain", if (nchains > 1) "s", " on ", length(jobs),

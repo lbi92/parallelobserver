@@ -43,6 +43,10 @@ read_run_info <- function(log_dir) {
   info$bars_per_worker <- count(info$bars_per_worker)
   info$bars_total     <- count(info$bars_total)
   info$start_time     <- as.POSIXct(info$start_time, tz = "")
+  # message settings (runs from older versions have none: the defaults)
+  info$show_notes     <- identical(info$show_notes, "TRUE")
+  mm <- suppressWarnings(as.numeric(info$max_messages %||% NA))
+  info$max_messages   <- if (length(mm) == 1 && !is.na(mm) && mm >= 0) mm else 30
   info
 }
 
