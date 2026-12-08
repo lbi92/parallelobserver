@@ -1,4 +1,13 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^\.gitignore$
+^\.Rhistory$
+^\.RData$
+^\.Ruserdata$
 ^dev$
+^tests$
 ^monitor_logs$
+^R/README\.md$
+^inst/README\.md$
+^.*\.tar\.gz$
+^.*\.Rcheck$
