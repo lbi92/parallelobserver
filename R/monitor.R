@@ -346,6 +346,8 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
     }
 
     txt <- c(format_status(st, ascii = ascii), version_note)
+    # status.txt: the same, but with all messages, not cut
+    txt_all <- c(format_status(st, ascii = ascii, max_messages = Inf, width = Inf), version_note)
     finished <- st$state != "running"
     # RStudio's Terminal pane takes no input from the monitor, so no "Press
     # Enter" there: the tab keeps the last screen until the user closes it
@@ -357,7 +359,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
               format(Sys.time(), "%H:%M:%S"), format(info$refresh))
     if (!background) draw_screen(c(txt, "", footer), rstudio = rstudio)
     tick("drawn")
-    write_quietly(function(f) writeLines(c(txt, "", paste("updated", format(Sys.time()))), f, useBytes = TRUE),
+    write_quietly(function(f) writeLines(c(txt_all, "", paste("updated", format(Sys.time()))), f, useBytes = TRUE),
                   file.path(log_dir, "status.txt"))
     write_quietly(function(f) saveRDS(state, f), state_file)
     tick("files written")
