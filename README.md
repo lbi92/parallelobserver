@@ -95,6 +95,10 @@ samples <- nimbleMCMC_parallel(
   another process).
 
 `dev/examples/impala_run_everything_monitored.R` uses it for a real model.
+`dev/examples/VR_run_monitored.R` (wild dog vital rates) uses it with the
+project's own samplers (`configure`) and distributions registered by hand
+(`worker_setup` sources the project's `R/` folder); its chains were
+identical to those of the project's own parallel chain runner (tested).
 
 ### Moving a nimble run from one session to workers yourself
 
