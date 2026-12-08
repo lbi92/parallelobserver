@@ -60,8 +60,10 @@ strip_observer_lines <- function(text) {
 #' the total is taken from the ruler rather than fixed. With `niter` below
 #' 55 nimble prints no bar at all; then `running chain k...` (printed by
 #' `runMCMC()` before each chain) still shows that sampling has started.
-#' `running chain k...` also becomes the bar's label. nimble's own notes and
-#' warnings (`[Note] ...`, `[Warning] ...`) are returned as `messages`.
+#' `running chain k...` also becomes the bar's label (`run_status()` turns
+#' it into the run's chain number, see `relabel_chains()`). nimble's own
+#' notes and warnings (`[Note] ...`, `[Warning] ...`) are returned as
+#' `messages`.
 #'
 #' @param text Text of one worker log.
 #' @export
