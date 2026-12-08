@@ -4,7 +4,9 @@ All the code of the package. Each file covers one topic. Every file starts
 with a header (date, author, what is inside), every function has a comment
 above it that explains what it does, its arguments and what it returns,
 and the exported functions also have roxygen documentation (`#'` lines)
-with examples.
+with examples. roxygen2 turns these `#'` lines into the help pages in
+`man/` and into `NAMESPACE` (`roxygen2::roxygenise()`, see the main
+README).
 
 ## The scripts
 
@@ -32,6 +34,8 @@ with examples.
 | `run_info.R` | The files of a run's log folder: writing and reading the run's settings (`run_info.dcf`), the end markers (`done`, `error`, `interrupted`) and reading logs. |
 | `process.R` | Checks whether processes are still running (`tasklist` on Windows, `ps` on Mac / Linux). Only reads; never stops anything. |
 | `code_version.R` | Notices when an R session runs an older version of the package code than the files on disk, and warns. |
+| `parallelobserver-package.R` | No code: the text of the package's overview help page (`?parallelobserver`), and the package-wide import of `parallel::stopCluster()`. |
+| `requirements.R` | The clear message when a needed sampler package is missing (`need_package()`): what is missing and the command to install it, plus advice for software R cannot install (JAGS, a C++ compiler). Used by `nimbleMCMC_parallel()` and `monitored_run()`. |
 
 ## How the pieces fit together
 
