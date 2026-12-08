@@ -2,8 +2,9 @@
 
 Live progress, time left and a watchdog for MCMC chains that run in parallel
 R worker processes. The progress bars that workers print normally go
-nowhere; this package gives every worker its own log file and shows them in a
-separate window, refreshed every 30 s.
+nowhere; this package gives every worker its own log file and shows them,
+refreshed every 30 s, in a tab of RStudio's Terminal pane (when you work in
+RStudio) or else in a separate window.
 
 Status: **nimble, rstan and rjags / jagsUI / R2jags on Windows**. Mac and Linux come
 next.
@@ -16,7 +17,7 @@ The only change to your code is `makeCluster()` → `monitored_cluster()`:
 pkgload::load_all("path/to/parallelobserver")   # or library(parallelobserver) once installed
 library(parallel)
 
-cl <- monitored_cluster(3, run_name = "set1")   # opens the monitor window
+cl <- monitored_cluster(3, run_name = "set1")   # opens the monitor (RStudio Terminal tab or window)
 res <- parLapply(cl, 1:3, run_chain)            # your code, unchanged
 stopCluster(cl)                                 # the window shows "done"
 ```
@@ -37,12 +38,28 @@ cl <- monitored_cluster(
 # record an error that ends your code, and stop the cluster at the end:
 res <- run_with_monitor(cl, parLapply(cl, 1:3, run_chain))
 
-attach_monitor("monitor_logs/set1")   # reopen a closed window
+attach_monitor("monitor_logs/set1")   # reopen a closed monitor
 run_status("monitor_logs/set1")       # print the status in any R session
 ```
 
 `notify` can be any `function(event)`; `event` has `type`, `message`,
 `run_name`, `time` and `log_dir`. It runs in the monitor's own R process.
+
+### Moving a nimble run from one session to workers
+
+Workers start as empty R sessions. Two things that work in your own session
+then need to be sent along:
+
+- **Your own nimbleFunctions** (e.g. a custom distribution): `source()` their
+  file inside the worker function, before the model is built.
+- **Toggles used in `if()` in the model code**: nimble looks a name up in
+  `constants` first and then in the global environment. A toggle that is only
+  in your global environment (e.g. `fix_sa <- FALSE` left out of `constants`)
+  gives in a worker "Cannot evaluate condition of 'if' statement". Put it into
+  `constants`, or put the values into the worker's global environment (e.g.
+  `list2env(toggles, envir = globalenv())` inside the worker function).
+
+`dev/examples/impala_run_everything_monitored.R` does both for a real model.
 
 ### rstan, jagsUI and R2jags (they start their own workers)
 
@@ -117,10 +134,22 @@ the end. Closing it never affects the run.
   prints a prepared file: R's own console output waits on the console for
   every small piece and took up to 8 s while the run kept the computer
   busy. Updates come every `refresh` seconds, counted from the start of
-  the previous one. `options(parallelobserver.window = "minimized")` starts
-  the window minimized. On Windows it is started through Windows' process service
-  (WMI), because a window started with `start` from R is closed when that R
-  session ends.
+  the previous one.
+- Where the monitor is shown, `options(parallelobserver.window = ...)`:
+  `"auto"` (default) = a new tab in RStudio's Terminal pane when the run
+  starts from the RStudio console (`rstudioapi::terminalExecute()`; the same
+  on Windows, Mac and Linux, no PowerShell), otherwise its own window;
+  `"rstudio"`, `"window"`, or `"minimized"` (own window, started
+  minimized). If the Terminal pane can't be used, a window opens instead.
+  The RStudio tab lives as long as RStudio: if RStudio itself closes or
+  crashes, the tab goes too (the run's logs stay; `attach_monitor()` shows
+  them again). In the tab the screen is redrawn in place with terminal
+  codes (RStudio's terminal ignores `cls`), and at the end the tab keeps
+  the last screen until you close it (it takes no input, so no "Press
+  Enter"). A separate window is started on Windows through Windows'
+  process service (WMI, via PowerShell), because a window started with
+  `start` from R is closed when that R session ends; it survives the R
+  session.
 - `monitored_run()`: while the code runs, every new worker started with
   `makeCluster()` first runs a small setup (`worker_setup.rds`, passed on
   its command line through parallel's `rscript_args` default, which is put
