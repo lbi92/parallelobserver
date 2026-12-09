@@ -21,6 +21,12 @@ not be installed (`pkgload` must be).
 | `fake_run.R` | A fake run with 2 workers and no sampler: `Rscript dev/fake_run.R <log_dir> <main_pid>`. Opens the monitor; write lines to the worker logs by hand to see how it reacts. |
 | `popup_test.R` | Shows one test pop-up of `notify_popup()`. |
 
+## Other
+
+| script | what it does |
+|---|---|
+| `make_logo.R` | Draws the hexagon logo (an owl in front of the moon, perched on a trace plot of four chains) and saves it as `man/figures/logo.png`. Uses only R's own grid package (R 4.2 or newer) and the Georgia font. Change the colours at the top of the script and run it again to change the logo. |
+
 ## scenarios/ - test runs with real samplers and the monitor
 
 | file | what it is |
