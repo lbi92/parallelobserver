@@ -1,4 +1,4 @@
-# parallelobserver <img src="man/figures/logo.png" align="right" height="139" alt="parallelobserver logo" />
+# parallelobserver <img src="man/figures/logo.png" align="right" height="200" alt="parallelobserver logo" />
 
 **See how your parallel MCMC chains are doing while they run.**
 
