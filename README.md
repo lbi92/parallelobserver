@@ -525,7 +525,7 @@ parallelobserver/
                      real samplers, manual checks (not part of the package)
 ```
 
-Each of `R/`, `inst/`, `tests/` and `dev/` has its own README with more
+Each of `R/`, `man/`, `inst/`, `tests/` and `dev/` has its own README with more
 detail. Every R file starts with a short header (date, author, what is
 inside), and every function has a comment above it that explains what it
 does, its arguments and what it returns. The exported functions also have
