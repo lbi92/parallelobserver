@@ -10,6 +10,7 @@
 ^R/README\.md$
 ^inst/README\.md$
 ^man/README\.md$
+^man/figures$
 ^LICENSE\.md$
 ^.*\.tar\.gz$
 ^.*\.Rcheck$
