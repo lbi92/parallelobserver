@@ -1,4 +1,4 @@
-# parallelobserver
+# parallelobserver <img src="man/figures/logo.png" align="right" height="139" alt="parallelobserver logo" />
 
 **See how your parallel MCMC chains are doing while they run.**
 
@@ -519,6 +519,7 @@ parallelobserver/
 |-- LICENSE.md       the full MIT license text (shown on GitHub)
 |-- R/               the package code (one topic per file; see R/README.md)
 |-- man/             the help pages (made by roxygen2 from the #' lines in R/)
+|                    and figures/logo.png, the logo
 |-- inst/scripts/    monitor_main.R: the program the monitor runs
 |-- tests/           automatic tests and the sample logs they use
 `-- dev/             scripts for developers: run the tests, test runs with
