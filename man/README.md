@@ -16,4 +16,11 @@ This also remakes `NAMESPACE`. Commit the changed files in `man/` and
 `NAMESPACE` together with the change in `R/`, because installing from
 GitHub uses the files as they are and does not run roxygen2.
 
-This README is left out of the built package (see `.Rbuildignore`).
+## figures/
+
+`figures/logo.png` is the package logo, shown in the main README. It is
+drawn by `dev/make_logo.R` (run `Rscript dev/make_logo.R` to draw it
+again); roxygen2 does not touch it.
+
+This README and `figures/` are left out of the built package (see
+`.Rbuildignore`), because the package does not need them to run.
