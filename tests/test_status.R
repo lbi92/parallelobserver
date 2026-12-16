@@ -15,6 +15,7 @@
 #   several bars per worker ("chunks"); 40 workers
 #   pids_alive(); a log that cannot be read
 #   workers started by a sampler package (monitored_run, bars_total)
+#   notifications: current_events(), each sent once (also after reopening)
 #   base64_encode()
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
@@ -215,5 +216,26 @@ stopifnot(length(unfinished_workers(d)) == 2)
 ## base64 for PowerShell
 stopifnot(base64_encode(charToRaw("Man")) == "TWFu", base64_encode(charToRaw("Ma")) == "TWE=",
           base64_encode(charToRaw("M")) == "TQ==")
+
+## notifications: each event once, also after the monitor is reopened
+# d: a finished run with an error in its log; notify.rds writes each
+# event's type to sent.txt; ev: the events of the status now
+d <- fake_run(1)
+write_run_info(d, list(run_name = "test", engine = "nimble", log_dir = d, n_workers = 1,
+                       start_time = "2026-12-07 10:00:00", main_pid = Sys.getpid(), main_name = "",
+                       worker_pids = "", worker_name = "", refresh = 1, stall_minutes = 60,
+                       bars_per_worker = NA, notify_on = "error stopped done", code_dir = "",
+                       monitor_pid = ""))
+put(d, 1, "[observer] 2026-12-07 10:00:00 worker 1 pid 1 log started\n\n[observer] 2026-12-07 10:01:00 ERROR: boom\n")
+write_marker(d, "done", "finished")
+ev <- current_events(run_status(d))
+stopifnot(setequal(vapply(ev, `[[`, "", "type"), c("done", "error")),
+          any(grepl("Worker 1: boom", vapply(ev, `[[`, "", "message"))))
+saveRDS(function(event) cat(event$type, "\n", file = file.path(event$log_dir, "sent.txt"), append = TRUE),
+        file.path(d, "notify.rds"))
+invisible(monitor_loop(d, max_cycles = 1, background = TRUE))
+invisible(monitor_loop(d, max_cycles = 1, background = TRUE))   # reopened: nothing new
+stopifnot(setequal(trimws(readLines(file.path(d, "sent.txt"))), c("done", "error")),
+          length(readLines(file.path(d, "sent.txt"))) == 2)
 
 cat("test_status.R: all passed\n")

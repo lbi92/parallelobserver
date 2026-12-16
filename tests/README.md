@@ -19,7 +19,7 @@ with an error. The tests use `stopifnot()` (no test framework needed).
 |---|---|
 | `test_readers.R` | The nimble reader on a real nimble log and on made-up pieces (half a bar, other output inside a bar, Windows line ends), the `[observer]` error / warning lines, and the reader registry. |
 | `test_readers_stan_jags.R` | The rstan and JAGS readers on real logs, cut at many points of a run (before, during and between chains, JAGS adaptation). |
-| `test_status.R` | `run_status()`: progress and time left, stalled workers, errors, the end markers and which one wins, several bars per worker, 40 workers, and workers started by rstan / jagsUI (`monitored_run()`). |
+| `test_status.R` | `run_status()`: progress and time left, stalled workers, errors, the end markers and which one wins, several bars per worker, 40 workers, workers started by rstan / jagsUI (`monitored_run()`), and that each notification is sent once. |
 | `test_messages.R` | The workers' messages on screen (each shown once, notes on / off, at most `max_messages`), the run's chain numbers in the labels, and short runs without a progress bar. |
 | `test_open_monitor.R` | Where the monitor opens (RStudio Terminal tab or own window, the option `parallelobserver.window`) and the command line that starts it. Nothing is opened. |
 | `test_unix.R` | The Mac / Linux parts that can be tested on any system: is there a screen, which terminal program, reading `ps`, the Mac script file, the background monitor. |
