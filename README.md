@@ -435,7 +435,10 @@ options(parallelobserver.window = "rstudio")    # RStudio Terminal tab
 
 The RStudio tab lives as long as RStudio does; if RStudio closes, the tab
 goes too (the logs stay; `attach_monitor()` shows them again). A separate
-window survives the R session.
+window survives the R session. On Windows, if a path (log folder, R or
+the package) has a space, a non-English letter or a character such as
+`&` and no short name without it, the monitor opens in its own window
+instead of the RStudio tab.
 
 ---
 

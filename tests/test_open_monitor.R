@@ -101,8 +101,13 @@ stopifnot(length(words) == 3, grepl("Rscript", basename(long[1]), ignore.case = 
 cmd_rs <- monitor_command(d, rstudio = TRUE)
 stopifnot(identical(cmd_rs, paste(cmd, "--rstudio")))
 if (.Platform$OS.type == "windows") {
-  stopifnot(!grepl("\\", cmd, fixed = TRUE), !grepl('"', cmd, fixed = TRUE))
-  stopifnot(file.exists(words[1]), file.exists(words[2]), dir.exists(words[3]))
+  # a word is in quotes only when its short path needs them (e.g. a
+  # non-English letter in the user name without a short name); bare: the
+  # words without quotes
+  bare <- gsub('"', "", words)
+  stopifnot(!grepl("\\", cmd, fixed = TRUE),
+            !grepl('"', words) | grepl("[^A-Za-z0-9_./:~+-]", bare))
+  stopifnot(file.exists(bare[1]), file.exists(bare[2]), dir.exists(bare[3]))
   # a folder with a space in its name still gives one word
   # sp: a folder with a space; w: its word in a command
   sp <- file.path(tempdir(), "with space")
@@ -122,7 +127,7 @@ if (.Platform$OS.type == "windows") {
 # would not run it): an error, so open_monitor() uses its own window
 msg <- tryCatch({ launch_monitor_rstudio(d, cmd = '"C:/Program Files/R/bin/Rscript.exe" x'); "" },
                 error = conditionMessage)
-stopifnot(grepl("contains a space or a character", msg))
+stopifnot(grepl("contains a space, a non-English letter", msg))
 
 ## text inside PowerShell's '...': every kind of single quote is doubled
 # (also the typographic ones R uses in messages, U+2018 to U+201B)

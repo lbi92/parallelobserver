@@ -152,15 +152,16 @@ monitor_command <- function(log_dir, rstudio = FALSE) {
 
 # Start the monitor in a new tab of RStudio's Terminal pane. Returns the
 # terminal's id. No PowerShell involved; the same on Windows, Mac and Linux.
-# A command with a path in quotes (Windows: a space or a character such as
-# & ( ) ' % in a path, see command_word()) is not sent: the terminal's
+# A command with a path in quotes (Windows: a space, a non-English letter
+# or a character such as & ( ) ' % in a path, see command_word()) is not
+# sent: the terminal's
 # shell may be cmd, PowerShell or Git Bash, and no one way of quoting works
 # in all three. The error makes open_monitor() use its own window instead.
 # cmd: the command (only given in tests). Returns the terminal's id.
 launch_monitor_rstudio <- function(log_dir, cmd = monitor_command(log_dir, rstudio = TRUE)) {
   if (grepl('"', cmd, fixed = TRUE)) {
-    stop("a path for the monitor contains a space or a character such as & ( ) ' %",
-         call. = FALSE)
+    stop("a path for the monitor contains a space, a non-English letter or a character ",
+         "such as & ( ) ' %", call. = FALSE)
   }
   rstudioapi::terminalExecute(cmd, workingDir = log_dir, show = TRUE)
 }
