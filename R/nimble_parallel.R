@@ -164,7 +164,8 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
   if (!samples && !summary && !WAIC) {
     stop("no output specified, use samples = TRUE, summary = TRUE, or WAIC = TRUE", call. = FALSE)
   }
-  if (!is.numeric(nchains) || length(nchains) != 1 || nchains < 1 || nchains != floor(nchains)) {
+  if (!is.numeric(nchains) || length(nchains) != 1 || is.na(nchains) || nchains < 1 ||
+      nchains != floor(nchains)) {
     stop("nchains must be a whole number > 0", call. = FALSE)
   }
   if (!missing(inits)) {

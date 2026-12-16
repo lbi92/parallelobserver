@@ -11,6 +11,7 @@
 #
 # What is inside (each "##" block is one group of checks):
 #   check_timing(): refresh and stall_minutes
+#   nchains of nimbleMCMC_parallel() (only when nimble is installed)
 #   check_notify(): notify and notify_on
 #   check_bar_counts() and choose_ncores(): bar counts, number of workers
 #   prepare_log_dir(): a new folder, a folder with files of an earlier run,
@@ -30,6 +31,14 @@ for (r in list(0, 0.5, -1, NA, Inf, "30", c(10, 20))) {
 }
 for (s in list(0, -5, NA, "60", c(1, 2))) {
   stopifnot(grepl("stall_minutes must be", err(check_timing(30, s))))
+}
+
+## nimbleMCMC_parallel(): nchains (checked before anything starts; only
+## when nimble is installed, the function needs it)
+if (requireNamespace("nimble", quietly = TRUE)) {
+  for (n in list(NA, NA_real_, 0, 1.5, c(1, 2), "2")) {
+    stopifnot(grepl("nchains must be", err(nimbleMCMC_parallel(quote({ y ~ dnorm(0, 1) }), nchains = n))))
+  }
 }
 
 ## notify and notify_on
