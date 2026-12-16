@@ -468,8 +468,10 @@ killed R session, and the background mode on a server.
 ## How it works
 
 1. **Logs.** Each worker sends everything it prints to its own file
-   `worker_<k>.log` in the log folder (`sink(split = TRUE)`, so a
-   `makeCluster(outfile = ...)` log keeps working too).
+   `worker_<k>.log` in the log folder. Printed output also still goes to
+   a `makeCluster(outfile = ...)` file of your own (`sink(split = TRUE)`);
+   messages and warnings go only to the worker log, because R cannot
+   split them.
 2. **Errors.** Every call sent to a worker is wrapped so that its errors
    and warnings are also written to the log, as lines starting with
    `[observer]`. Your results, and the errors your code sees, are

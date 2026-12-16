@@ -6,9 +6,10 @@
 #
 # How worker output and errors get into worker_<k>.log
 #
-# 1. Each worker sends its printed output (sink, split = TRUE, so a user's own
-#    makeCluster(outfile = ...) log keeps working) and its messages to its own
-#    log file.
+# 1. Each worker sends its printed output and its messages to its own log
+#    file. Printed output also still goes to a user's own
+#    makeCluster(outfile = ...) file (sink, split = TRUE); messages only go
+#    to our log (R cannot split the message stream).
 # 2. Errors in a worker are normally NOT printed: the worker catches them and
 #    sends them back to the main session. So every call that the main session
 #    sends to one of our workers is wrapped (on the main side, before sending)
@@ -29,7 +30,8 @@
 
 # Runs ON THE WORKER (sent by clusterApply). Must only use base R.
 # k: worker number; file: the log file; split: TRUE to also keep printing to
-# where the output went before (e.g. a makeCluster(outfile = ...) file).
+# where the output went before (e.g. a makeCluster(outfile = ...) file; only
+# printed output, not messages).
 # con: the log's connection, kept in the worker's global environment as
 # .parallelobserver_con (worker_setup.R writes the JAGS bar to it).
 # Returns the worker's process id.
