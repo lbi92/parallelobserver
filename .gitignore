@@ -9,3 +9,6 @@ dev/scenarios/out/
 dev/scenarios/*.rds
 # private example scripts and their results (kept local, never pushed)
 dev/examples/
+# files made by R CMD build / R CMD check (see README, "Building and checking")
+*.tar.gz
+*.Rcheck/
