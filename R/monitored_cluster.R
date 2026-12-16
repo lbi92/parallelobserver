@@ -131,9 +131,10 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   class(cl) <- unique(c("observed_cluster", class(cl)))
   attr(cl, "log_dir") <- log_dir
 
-  # tab: the running processes (to know their names); info: the run's
-  # settings, written to run_info.dcf for the monitor
-  tab <- process_table(pids = c(Sys.getpid(), pids))
+  # tab: the main session and the first worker (to know their program
+  # names; on Windows each process looked up is one `tasklist` call, so not
+  # all workers); info: the run's settings, written to run_info.dcf
+  tab <- process_table(pids = c(Sys.getpid(), pids[1]))
   info <- new_run_info(run_name, engine, log_dir, refresh, stall_minutes, bars_per_worker,
                        bars_total, notify_on, tab = tab, show_notes = show_notes,
                        max_messages = max_messages)
