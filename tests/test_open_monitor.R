@@ -15,6 +15,7 @@
 #   a command with a quoted path is not sent to the RStudio tab
 #   base64_encode() (for PowerShell's -EncodedCommand, Windows window) and
 #   ps_quote() (text inside PowerShell's '...'; also in notify_popup())
+#   write_utf16() (the screen file; closed also when writing fails)
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
 # Stops with an error at the first check that fails.
@@ -141,6 +142,20 @@ stopifnot(identical(ps_quote("it's"), "it''s"),
 f <- notify_popup()
 stopifnot(is.function(get("ps_quote", envir = environment(f))),
           identical(parent.env(environment(f)), globalenv()))
+
+## the screen file: UTF-16 with a byte order mark; the file is closed also
+## when writing fails (f: a file; n: open connections before; bad: a file
+## in a folder that does not exist)
+f <- tempfile()
+write_utf16(f, "a\u00e9")
+stopifnot(identical(readBin(f, "raw", 10), as.raw(c(0xff, 0xfe, 0x61, 0x00, 0xe9, 0x00))))
+n <- nrow(showConnections())
+bad <- file.path(tempdir(), "po_no_such_folder", "x.txt")   # cannot be opened
+stopifnot(inherits(try(suppressWarnings(write_utf16(bad, "a")), silent = TRUE), "try-error"))
+stopifnot(nrow(showConnections()) == n)
+# a failure while writing (not opening): the file is closed too
+stopifnot(inherits(try(write_utf16(f, character(0)), silent = TRUE), "try-error"),
+          nrow(showConnections()) == n)
 
 ## base64 for PowerShell
 stopifnot(base64_encode(charToRaw("Man")) == "TWFu", base64_encode(charToRaw("Ma")) == "TWE=",
