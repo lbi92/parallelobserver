@@ -506,6 +506,13 @@ killed R session, and the background mode on a server.
 All of them are plain text except the `.rds` files, so you can open the
 logs with any editor.
 
+Keep the log folder in a place only you can write to (the default,
+`monitor_logs/` in your working directory, usually is). The monitor runs
+the notification function saved in `notify.rds`, and `run_info.dcf` says
+which package code it uses, so someone who could change these files could
+make the monitor run their code. For the same reason, only use
+`attach_monitor()` and `run_status()` on log folders you trust.
+
 ---
 
 ## Where to find what in this folder

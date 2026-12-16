@@ -21,6 +21,10 @@
 # Everything is plain text (except the .rds files) so people can look
 # at it with any editor.
 #
+# The monitor trusts this folder: it runs the function in notify.rds and
+# the package code named in run_info.dcf (code_dir). So a log folder must
+# be writable only by its owner (the README says so too).
+#
 # What is inside:
 #   run_info_file(), worker_log_file(), marker_file()   the file paths
 #   write_run_info(), read_run_info()   the run's settings

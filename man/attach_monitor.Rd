@@ -19,7 +19,9 @@ With \code{new_window = TRUE} the monitor's process id (invisibly; NA
 when unknown), otherwise the last status when the run has ended.
 }
 \description{
-E.g. after closing its window by accident.
+E.g. after closing its window by accident. Only use it on log folders
+you trust: the monitor runs the notification function saved there
+(\code{notify.rds}) and the package code that \code{run_info.dcf} names.
 }
 \examples{
 \dontrun{
