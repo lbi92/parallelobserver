@@ -111,12 +111,18 @@ read_marker <- function(log_dir, what) {
 # Read a whole text file; NULL if it can't be read right now (another
 # process or a virus scanner may hold it for a moment - try next cycle).
 # A file that does not exist (yet) gives "".
+# Bytes that are not valid UTF-8 (e.g. a character cut in two because the
+# worker was writing it right then) are shown as <xx>: one invalid byte
+# would otherwise make every regular expression on the text fail, and with
+# it the status of the whole run.
 read_text <- function(f) {
   if (!file.exists(f)) return("")
   tryCatch({
-    # n: the file's size in bytes
+    # n: the file's size in bytes; x: the text
     n <- file.size(f)
-    if (is.na(n) || n == 0) "" else readChar(f, n, useBytes = TRUE)
+    x <- if (is.na(n) || n == 0) "" else readChar(f, n, useBytes = TRUE)
+    if (!validUTF8(x)) x <- iconv(x, "UTF-8", "UTF-8", sub = "byte")
+    x
   }, error = function(e) NULL, warning = function(w) NULL)
 }
 
