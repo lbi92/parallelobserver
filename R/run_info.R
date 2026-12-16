@@ -14,9 +14,9 @@
 #   monitor_state.rds the monitor's own memory (progress history)
 #   status.txt        the monitor's latest screen as plain text (with all
 #                     messages)
-#   (monitored_run() also writes worker_setup.rds and the folder slots/,
-#   see worker_setup.R; on a Mac the monitor's window runs
-#   monitor.command, see monitor_unix.R)
+#   (monitored_run() also writes the folder slots/, see worker_setup.R;
+#   on a Mac the monitor's window runs monitor.command, see
+#   monitor_unix.R)
 #
 # Everything is plain text (except the .rds files) so people can look
 # at it with any editor.

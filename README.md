@@ -498,7 +498,7 @@ killed R session, and the background mode on a server.
 | `status.txt` | monitor | the latest screen as text, with all messages |
 | `monitor_state.rds` | monitor | its memory (for the time left) |
 | `notify.rds` | main session | the notification function, if any |
-| `worker_setup.rds`, `slots/` | `monitored_run()` | setup for new workers, worker numbers |
+| `slots/` | `monitored_run()` | the worker numbers new workers have taken |
 | `monitor.command` | main session (Mac) | the script the Terminal app runs |
 | `monitor_problem.txt` | background monitor | why it stopped, if it failed |
 | `monitor_timing.log` | monitor (only with `options(parallelobserver.debug = TRUE)`) | how long each update took |

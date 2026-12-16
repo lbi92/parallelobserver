@@ -91,10 +91,14 @@ monitored_run <- function(expr, engine, log_dir = NULL, run_name = NULL,
   if (is.null(run_name)) run_name <- default_run_name()
   log_dir <- prepare_log_dir(log_dir, run_name)
   # slots/: where the workers claim their numbers (worker 1, 2, ... in the
-  # order they start); setup_file: the setup each new worker runs
+  # order they start); setup_file: the setup each new worker runs. It is R
+  # code the workers run, so it is kept in this session's own temporary
+  # folder (not in the log folder, which may be shared) and deleted at the
+  # end.
   dir.create(file.path(log_dir, "slots"), showWarnings = FALSE)
-  setup_file <- file.path(log_dir, "worker_setup.rds")
+  setup_file <- tempfile("parallelobserver_worker_setup_", fileext = ".rds")
   saveRDS(make_engine_worker_setup(log_dir, engine), setup_file)
+  on.exit(unlink(setup_file), add = TRUE)
 
   # info: the run's settings; the workers are not known yet (they start
   # with the sampler), so the monitor counts their logs (dynamic_workers)
