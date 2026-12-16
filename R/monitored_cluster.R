@@ -236,7 +236,9 @@ start_monitor <- function(info, notify, open_window) {
     # reading it already)
     tryCatch(open_monitor(log_dir), error = function(e) {
       warning("parallelobserver: could not open the monitor: ", conditionMessage(e),
-              "\nThe run is not affected. Try attach_monitor(\"", log_dir, "\").", call. = FALSE)
+              "\nThe run is not affected. Try attach_monitor(\"", log_dir, "\"), or if ",
+              "that fails too, attach_monitor(\"", log_dir, "\", new_window = FALSE) ",
+              "in another R session.", call. = FALSE)
     })
   }
   invisible(info)
