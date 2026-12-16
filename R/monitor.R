@@ -256,7 +256,11 @@ launch_monitor <- function(log_dir) {
     out <- trimws(out)
     out <- out[grepl("^[0-9]+$", out)]   # only the two numbers we asked for
     if (length(out) >= 2 && out[1] == "0") return(as.integer(out[2]))
-    # fallback: works, but this window closes when the R session ends
+    # fallback: works, but this window closes when the R session ends. Not
+    # for paths with % in them: cmd would replace %NAME% even inside quotes
+    if (grepl("%", cmdline, fixed = TRUE)) {
+      stop("could not start the monitor window (", paste(out, collapse = " "), ")", call. = FALSE)
+    }
     warning("parallelobserver: could not start the monitor window the usual way (",
             paste(out, collapse = " "), "). Using a window that closes when ",
             "this R session ends.", call. = FALSE)
@@ -358,10 +362,11 @@ draw_screen <- function(lines, rstudio = FALSE) {
 }
 
 # The title of the monitor's window or tab. title: text (on Windows the
-# characters cmd treats specially are replaced by spaces).
+# characters cmd treats specially are replaced by spaces; % too, as cmd
+# would replace %NAME% by the variable NAME).
 set_window_title <- function(title) {
   if (.Platform$OS.type == "windows") {
-    title <- gsub("[&|<>^\"]", " ", title)
+    title <- gsub("[&|<>^\"%]", " ", title)
     system(paste("cmd /c title", title))
   } else {
     cat("\033]0;", title, "\007", sep = "")
