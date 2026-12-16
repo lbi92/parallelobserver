@@ -14,7 +14,7 @@
 #                              records the end of the run (exported method)
 #   Shared by monitored_cluster() and monitored_run() (monitored_run.R):
 #     warn_if_outdated(), default_run_name(), prepare_log_dir(),
-#     new_run_info(), start_monitor(), check_timing(),
+#     new_run_info(), start_monitor(), check_timing(), check_notify(),
 #     check_message_settings(), check_bar_counts(), portable_fun(),
 #     unfinished_workers(), record_end(), package_code_dir()
 # =============================================================================
@@ -86,6 +86,7 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   # check the settings before anything is started
   get_reader(engine)  # fail early on an unknown engine
   check_timing(refresh, stall_minutes)
+  check_notify(notify, notify_on)
   check_bar_counts(bars_per_worker, bars_total)
   check_message_settings(show_notes, max_messages)
   warn_if_outdated()
@@ -229,11 +230,10 @@ start_monitor <- function(info, notify, open_window) {
   write_run_info(log_dir, info)
   if (!is.null(notify)) {
     # the monitor runs in its own process: the function is saved to a file
-    # it reads (notify.rds)
-    if (!is.function(notify)) warning("parallelobserver: 'notify' must be a function; ignored.", call. = FALSE)
-    else tryCatch(saveRDS(notify, file.path(log_dir, "notify.rds")),
-                  error = function(e) warning("parallelobserver: could not save notify: ",
-                                              conditionMessage(e), call. = FALSE))
+    # it reads (notify.rds); check_notify() made sure it is a function
+    tryCatch(saveRDS(notify, file.path(log_dir, "notify.rds")),
+             error = function(e) warning("parallelobserver: could not save notify: ",
+                                         conditionMessage(e), call. = FALSE))
   }
   if (isTRUE(open_window)) {
     # mpid: the monitor's process id (NA when unknown or not opened)
@@ -259,6 +259,22 @@ check_timing <- function(refresh, stall_minutes) {
   if (!is.numeric(stall_minutes) || length(stall_minutes) != 1 || is.na(stall_minutes) ||
       stall_minutes <= 0) {
     stop("stall_minutes must be a number > 0 (Inf: never warn)", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# Check notify (NULL or a function) and notify_on (some of the event types
+# "error", "stopped", "stalled", "done"; a misspelled one would silently
+# switch notifications off). Stops with a clear message otherwise. Returns
+# TRUE (invisibly).
+check_notify <- function(notify, notify_on) {
+  if (!is.null(notify) && !is.function(notify)) {
+    stop("notify must be NULL or a function(event), e.g. notify_popup()", call. = FALSE)
+  }
+  # types: the allowed event types
+  types <- c("error", "stopped", "stalled", "done")
+  if (!is.character(notify_on) || anyNA(notify_on) || !all(notify_on %in% types)) {
+    stop("notify_on must be some of ", paste0('"', types, '"', collapse = ", "), call. = FALSE)
   }
   invisible(TRUE)
 }

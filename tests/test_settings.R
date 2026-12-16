@@ -5,12 +5,13 @@
 # Author:  Lukas Bierhoff
 #
 # What monitored_cluster() / monitored_run() check before anything starts:
-# the timing settings (check_timing()), the bar counts, the number of
-# workers and the log folder (prepare_log_dir()). Uses folders in tempdir(); starts no workers and
+# the timing settings (check_timing()), the notifications, the bar counts,
+# the number of workers and the log folder (prepare_log_dir()). Uses folders in tempdir(); starts no workers and
 # opens no windows.
 #
 # What is inside (each "##" block is one group of checks):
 #   check_timing(): refresh and stall_minutes
+#   check_notify(): notify and notify_on
 #   check_bar_counts() and choose_ncores(): bar counts, number of workers
 #   prepare_log_dir(): a new folder, a folder with files of an earlier run,
 #   a folder that cannot be created
@@ -30,6 +31,14 @@ for (r in list(0, 0.5, -1, NA, Inf, "30", c(10, 20))) {
 for (s in list(0, -5, NA, "60", c(1, 2))) {
   stopifnot(grepl("stall_minutes must be", err(check_timing(30, s))))
 }
+
+## notify and notify_on
+stopifnot(isTRUE(check_notify(NULL, c("error", "done"))), isTRUE(check_notify(print, "stalled")),
+          isTRUE(check_notify(NULL, character(0))))
+stopifnot(grepl("notify must be", err(check_notify("popup", "error"))),
+          grepl("notify_on must be", err(check_notify(NULL, "errors"))),
+          grepl("notify_on must be", err(check_notify(NULL, NA_character_))),
+          grepl("notify_on must be", err(check_notify(NULL, 1))))
 
 ## bar counts and the number of workers
 stopifnot(isTRUE(check_bar_counts(NA, NA)), isTRUE(check_bar_counts(3, NA)), isTRUE(check_bar_counts(NA, 6)))

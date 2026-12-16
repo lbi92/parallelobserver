@@ -85,6 +85,7 @@ monitored_run <- function(expr, engine, log_dir = NULL, run_name = NULL,
   need <- engine_package(engine)
   if (!is.null(need)) need_package(need$pkg, sprintf("monitored_run(engine = \"%s\")", engine), need$note)
   check_timing(refresh, stall_minutes)
+  check_notify(notify, notify_on)
   check_bar_counts(bars_per_worker, bars_total)
   check_message_settings(show_notes, max_messages)
   warn_if_outdated()
