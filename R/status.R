@@ -69,7 +69,7 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     f <- file.path(log_dir, "monitor_state.rds")
     state <- if (file.exists(f)) tryCatch(readRDS(f), error = function(e) NULL) else NULL
   }
-  if (is.null(state)) state <- new_state(info)
+  if (is.null(state)) state <- new_state()
   # reader: turns a worker log into bars (readers.R)
   # stall_secs: no progress for this long counts as "may be stuck"
   # B: number of bars each worker will show (NA: unknown)
@@ -195,7 +195,6 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
       ws$last_marks <- cur$marks
       ws$last_mark_time <- now
     }
-    ws$seen_before <- TRUE
 
     # progress and time left
     # marks / total: how far the current bar is, out of how many
@@ -363,7 +362,6 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   }
   if (nrow(errors)) alerts <- c(alerts, sprintf("%d error(s) in worker logs (see below).", nrow(errors)))
 
-  state$last_update <- now
   structure(list(info = info, now = now, state = run_state, workers = workers,
                  overall = overall, left_secs = left_all, rough = any(workers$rough),
                  all_finished = all_finished, last_log_change = last_change,
@@ -406,16 +404,13 @@ empty_workers <- function() {
              last_log_change = as.POSIXct(character(0)), stringsAsFactors = FALSE)
 }
 
-# A fresh monitor memory for a run. info: the run's settings.
-#   run_name     the run's name
+# A fresh monitor memory for a run:
 #   workers      one memory per worker (new_worker_state())
 #   worker_name  program name of the workers (dynamic workers, see above)
 #   end_time     when the run ended (NULL while running)
 #   notified     which notifications were already sent (monitor.R)
-#   last_update  time of the last run_status()
-new_state <- function(info) {
-  list(run_name = info$run_name, workers = list(), worker_name = NULL,
-       end_time = NULL, notified = character(0), last_update = NULL)
+new_state <- function() {
+  list(workers = list(), worker_name = NULL, end_time = NULL, notified = character(0))
 }
 
 # A fresh memory for one worker:
@@ -430,14 +425,13 @@ new_state <- function(info) {
 #   log_size,        the log's size, and when it last changed
 #   log_change_time
 #   bar_durations    seconds each finished bar took
-#   seen_before      the worker was looked at before
 #   pid              the worker's process id (from its log)
+#   last_text        the log's text at the last update (in memory only)
 new_worker_state <- function() {
   list(n_bars = 0L, bar_start = as.POSIXct(NA), start_exact = FALSE,
        first_obs_time = as.POSIXct(NA), first_obs_marks = 0L,
        last_marks = 0L, last_mark_time = NULL, log_size = NULL,
-       log_change_time = NULL, bar_durations = numeric(0), seen_before = FALSE,
-       pid = NULL)
+       log_change_time = NULL, bar_durations = numeric(0), pid = NULL)
 }
 
 # The run's chain numbers of one worker, from the line nimbleMCMC_parallel()
