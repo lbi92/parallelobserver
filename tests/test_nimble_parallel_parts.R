@@ -13,7 +13,7 @@
 #   split_chains(), chain_seeds(), choose_ncores()
 #   combine_chain_results(), assemble_nimble_result()
 #   code_names(), collect_worker_objects(), find_user_object(),
-#   explain_worker_error(), stop_workers()
+#   explain_worker_error(), export names that do not exist, stop_workers()
 #   capturing nimbleFunctions and defining them again (needs nimble;
 #   skipped when nimble is not installed)
 #
@@ -80,6 +80,13 @@ stopifnot(identical(names(f$values), "big"))
 stopifnot(is.null(find_user_object("dnorm", e)), identical(find_user_object("sw", e), e))
 stopifnot(grepl("Hint", explain_worker_error("density function for dHN is not available")),
           !grepl("Hint", explain_worker_error("something else")))
+
+## a name in export that does not exist gives a warning (w: the warnings)
+w <- character(0)
+withCallingHandlers(collect_worker_objects(quote(y ~ dnorm(0, 1)), list(), env = new.env(),
+                                           export = c("no_such_object_xyz", "dnorm")),
+                    warning = function(x) { w <<- c(w, conditionMessage(x)); invokeRestart("muffleWarning") })
+stopifnot(length(w) == 1, grepl("no_such_object_xyz", w), !grepl("dnorm", w))
 
 ## stopping the workers: only processes with the recorded program name
 # tab: a fake process table (pid 11 is still the worker, pid 12 has been
