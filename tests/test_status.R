@@ -16,7 +16,6 @@
 #   pids_alive(); a log that cannot be read
 #   workers started by a sampler package (monitored_run, bars_total)
 #   notifications: current_events(), each sent once (also after reopening)
-#   base64_encode()
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
 # Stops with an error at the first check that fails.
@@ -213,10 +212,6 @@ stopifnot(identical(unfinished_workers(d), integer(0)))
 # not all bars done -> interrupted is detected
 put(d, 2, paste0(head_line(2, 4343), "SAMPLING FOR MODEL 'm' NOW (CHAIN 2).\n", it(2, 1), done_chain(2)))
 stopifnot(length(unfinished_workers(d)) == 2)
-## base64 for PowerShell
-stopifnot(base64_encode(charToRaw("Man")) == "TWFu", base64_encode(charToRaw("Ma")) == "TWE=",
-          base64_encode(charToRaw("M")) == "TQ==")
-
 ## notifications: each event once, also after the monitor is reopened
 # d: a finished run with an error in its log; notify.rds writes each
 # event's type to sent.txt; ev: the events of the status now

@@ -13,6 +13,7 @@
 #   rstudio_terminal_available() outside RStudio
 #   monitor_command(): one line that cmd, PowerShell and Git Bash can run;
 #   a command with a quoted path is not sent to the RStudio tab
+#   base64_encode() (for PowerShell's -EncodedCommand, Windows window)
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
 # Stops with an error at the first check that fails.
@@ -107,5 +108,9 @@ if (.Platform$OS.type == "windows") {
 msg <- tryCatch({ launch_monitor_rstudio(d, cmd = '"C:/Program Files/R/bin/Rscript.exe" x'); "" },
                 error = conditionMessage)
 stopifnot(grepl("contains spaces", msg))
+
+## base64 for PowerShell
+stopifnot(base64_encode(charToRaw("Man")) == "TWFu", base64_encode(charToRaw("Ma")) == "TWE=",
+          base64_encode(charToRaw("M")) == "TQ==")
 
 cat("test_open_monitor.R: all passed\n")
