@@ -193,7 +193,7 @@ writeBin(c(charToRaw(paste0(ruler, "\n|", strrep("-", 9))), as.raw(c(0xe2, 0x96)
 close(con)
 s <- run_status(d, now = at(1), check_processes = FALSE)
 stopifnot(s$workers$marks == 9)
-if (isTRUE(l10n_info()[["UTF-8"]])) stopifnot(validUTF8(read_text(worker_log_file(d, 1))))
+stopifnot(validEnc(read_text(worker_log_file(d, 1))))
 
 ## workers started by a sampler package (monitored_run): counted from the
 ## logs, process ids read from the first log line; bars_total = 3 chains

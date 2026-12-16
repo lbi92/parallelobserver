@@ -114,12 +114,12 @@ read_marker <- function(log_dir, what) {
 # version it read, see run_status()). A file that does not exist (yet)
 # gives "".
 # The file is read as bytes: zero bytes (left e.g. by a crash) are
-# dropped, as R strings cannot hold them. In a UTF-8 session, bytes that
-# are not valid UTF-8 (e.g. a character cut in two because the worker was
-# writing it right then) are shown as <xx>: one invalid byte would
+# dropped, as R strings cannot hold them. Bytes that are not valid in the
+# session's encoding (e.g. a UTF-8 character cut in two because the worker
+# was writing it right then) are shown as <xx>: one invalid byte would
 # otherwise make every regular expression on the text fail, and with it
-# the status of the whole run. (In other sessions every byte is a valid
-# character, and the text stays as it is.)
+# the status of the whole run. (In a single-byte encoding such as
+# Latin-1 every byte is valid, and the text stays as it is.)
 read_text <- function(f, tries = 3) {
   if (!file.exists(f)) return("")
   for (i in seq_len(tries)) {
@@ -130,9 +130,7 @@ read_text <- function(f, tries = 3) {
       if (is.na(n) || n == 0) "" else {
         b <- readBin(f, "raw", n)
         x <- rawToChar(b[b != as.raw(0)])
-        if (isTRUE(l10n_info()[["UTF-8"]]) && !validUTF8(x)) {
-          x <- iconv(x, "UTF-8", "UTF-8", sub = "byte")
-        }
+        if (!validEnc(x)) x <- iconv(x, "", "", sub = "byte")
         x
       }
     }, error = function(e) NULL, warning = function(w) NULL)
