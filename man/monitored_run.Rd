@@ -31,9 +31,10 @@ the working directory. It must not hold the files of an earlier run.}
 
 \item{run_name}{Name shown in the monitor. Default: date and time.}
 
-\item{refresh}{Seconds between monitor updates.}
+\item{refresh}{Seconds between monitor updates (at least 1).}
 
-\item{stall_minutes}{Warn when no progress has been seen for this long.}
+\item{stall_minutes}{Warn when no progress has been seen for this long
+(a number > 0; \code{Inf}: never warn).}
 
 \item{bars_total}{Optional, instead of \code{bars_per_worker}: how many
 progress bars the whole run prints, however they are spread over the

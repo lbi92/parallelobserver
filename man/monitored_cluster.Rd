@@ -34,9 +34,10 @@ For rstan / jagsUI that start their own workers use \code{\link[=monitored_run]{
 
 \item{run_name}{Name shown in the monitor. Default: date and time.}
 
-\item{refresh}{Seconds between monitor updates.}
+\item{refresh}{Seconds between monitor updates (at least 1).}
 
-\item{stall_minutes}{Warn when no progress has been seen for this long.}
+\item{stall_minutes}{Warn when no progress has been seen for this long
+(a number > 0; \code{Inf}: never warn).}
 
 \item{bars_per_worker}{Optional. How many progress bars each worker will
 print in total (e.g. 3 if every worker runs \code{mcmc$run()} three times in

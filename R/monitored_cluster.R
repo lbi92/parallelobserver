@@ -36,8 +36,9 @@
 #'   your own cluster code; its progress bar is switched on in the workers).
 #'   For rstan / jagsUI that start their own workers use [monitored_run()].
 #' @param run_name Name shown in the monitor. Default: date and time.
-#' @param refresh Seconds between monitor updates.
-#' @param stall_minutes Warn when no progress has been seen for this long.
+#' @param refresh Seconds between monitor updates (at least 1).
+#' @param stall_minutes Warn when no progress has been seen for this long
+#'   (a number > 0; `Inf`: never warn).
 #' @param bars_per_worker Optional. How many progress bars each worker will
 #'   print in total (e.g. 3 if every worker runs `mcmc$run()` three times in
 #'   chunks). With it the monitor can show overall progress and time left;
@@ -84,6 +85,7 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
                               open_window = TRUE, ...) {
   # check the settings before anything is started
   get_reader(engine)  # fail early on an unknown engine
+  check_timing(refresh, stall_minutes)
   check_bar_counts(bars_per_worker, bars_total)
   check_message_settings(show_notes, max_messages)
   warn_if_outdated()
@@ -241,6 +243,22 @@ start_monitor <- function(info, notify, open_window) {
     if (!is.na(mpid)) { info$monitor_pid <- mpid; write_run_info(log_dir, info) }
   }
   invisible(info)
+}
+
+# Check refresh (seconds between updates, a number >= 1: a smaller one
+# would make the monitor read all logs without a pause and take a whole CPU
+# core from the run) and stall_minutes (a number > 0, Inf allowed). Stops
+# with a clear message otherwise. Returns TRUE (invisibly).
+check_timing <- function(refresh, stall_minutes) {
+  if (!is.numeric(refresh) || length(refresh) != 1 || is.na(refresh) || refresh < 1 ||
+      !is.finite(refresh)) {
+    stop("refresh must be a number of seconds >= 1", call. = FALSE)
+  }
+  if (!is.numeric(stall_minutes) || length(stall_minutes) != 1 || is.na(stall_minutes) ||
+      stall_minutes <= 0) {
+    stop("stall_minutes must be a number > 0 (Inf: never warn)", call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 # Check show_notes (TRUE or FALSE) and max_messages (a number >= 0, Inf

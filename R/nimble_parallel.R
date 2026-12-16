@@ -178,6 +178,7 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
   if (!is.null(configure) && !is.function(configure)) stop("configure must be a function(conf)", call. = FALSE)
   if (!is.null(worker_setup) && !is.function(worker_setup)) stop("worker_setup must be a function()", call. = FALSE)
   if (!is.null(export) && !is.character(export)) stop("export must be a character vector of names", call. = FALSE)
+  check_timing(refresh, stall_minutes)
   check_message_settings(show_notes, max_messages)
   # conf_args: the arguments in ... (for configureMCMC())
   conf_args <- list(...)

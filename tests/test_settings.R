@@ -5,10 +5,12 @@
 # Author:  Lukas Bierhoff
 #
 # What monitored_cluster() / monitored_run() check before anything starts:
-# the log folder (prepare_log_dir()). Uses folders in tempdir(); starts no
-# workers and opens no windows.
+# the timing settings (check_timing()) and the log folder
+# (prepare_log_dir()). Uses folders in tempdir(); starts no workers and
+# opens no windows.
 #
 # What is inside (each "##" block is one group of checks):
+#   check_timing(): refresh and stall_minutes
 #   prepare_log_dir(): a new folder, a folder with files of an earlier run,
 #   a folder that cannot be created
 #
@@ -16,6 +18,17 @@
 # Stops with an error at the first check that fails.
 # =============================================================================
 if (!exists("prepare_log_dir")) library(parallelobserver)
+
+## refresh and stall_minutes
+# err(expr): the error message of expr ("" when there is none)
+err <- function(expr) tryCatch({ expr; "" }, error = conditionMessage)
+stopifnot(isTRUE(check_timing(30, 60)), isTRUE(check_timing(1, Inf)))
+for (r in list(0, 0.5, -1, NA, Inf, "30", c(10, 20))) {
+  stopifnot(grepl("refresh must be", err(check_timing(r, 60))))
+}
+for (s in list(0, -5, NA, "60", c(1, 2))) {
+  stopifnot(grepl("stall_minutes must be", err(check_timing(30, s))))
+}
 
 ## the log folder
 # base: an empty folder for these checks; d: a new log folder in it
