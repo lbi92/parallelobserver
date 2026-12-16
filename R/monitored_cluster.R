@@ -98,7 +98,11 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   # cl: the workers, started by parallel as usual
   cl <- parallel::makeCluster(n, ...)
   # From here on, nothing may break the user's run: problems with the
-  # monitor only give warnings.
+  # monitor only give warnings. If the setup below still fails with an
+  # error (e.g. run_info.dcf cannot be written), the workers are stopped
+  # again, so no processes are left behind. setup_ok: the setup got through
+  setup_ok <- FALSE
+  on.exit(if (!setup_ok) try(parallel::stopCluster(cl), silent = TRUE), add = TRUE)
   # pids: the workers' process ids (each worker opens its log and reports
   # its id); logs: the log file of each worker
   pids <- tryCatch({
@@ -135,6 +139,7 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   info$worker_pids <- pids
   info$worker_name <- if (length(pids)) process_names(pids[1], tab) else ""
   start_monitor(info, notify, open_window)
+  setup_ok <- TRUE
   message("parallelobserver: ", length(cl), " workers, logs in ", log_dir)
   cl
 }
@@ -159,6 +164,10 @@ default_run_name <- function() format(Sys.time(), "%Y%m%d_%H%M%S")
 prepare_log_dir <- function(log_dir, run_name) {
   if (is.null(log_dir)) log_dir <- file.path(getwd(), "monitor_logs", run_name)
   dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(log_dir)) {
+    stop("Could not create the log folder ", log_dir, " (no permission to write there, ",
+         "or a character the file system does not allow in run_name / log_dir).", call. = FALSE)
+  }
   log_dir <- normalizePath(log_dir, winslash = "/")
   # old: files a run of this package writes, already there
   old <- list.files(log_dir, pattern = paste0(
