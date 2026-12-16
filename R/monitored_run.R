@@ -117,14 +117,8 @@ monitored_run <- function(expr, engine, log_dir = NULL, run_name = NULL,
 
   # result: the value of the user's code. An error is recorded for the
   # monitor and passed on; Esc / Stop is recorded and carries on as usual
-  result <- tryCatch(
-    withCallingHandlers(expr, interrupt = function(i) {
-      write_marker(log_dir, "interrupted", "stopped by the user (Esc / Stop button)")
-    }),
-    error = function(e) {
-      write_marker(log_dir, "error", conditionMessage(e))
-      stop(e)
-    })
+  # (record_end(), monitored_cluster.R)
+  result <- record_end(log_dir, expr)
   # the code ended normally: record "done" (unless already recorded)
   if (!any(file.exists(marker_file(log_dir, c("done", "error", "interrupted"))))) {
     write_marker(log_dir, "done", "finished")

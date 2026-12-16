@@ -14,9 +14,10 @@
 #                              records the end of the run (exported method)
 #   Shared by monitored_cluster() and monitored_run() (monitored_run.R):
 #     warn_if_outdated(), default_run_name(), prepare_log_dir(),
-#     new_run_info(), start_monitor(), check_message_settings(),
-#     check_bar_counts(), portable_fun(), worker_open_log_portable(),
-#     unfinished_workers(), package_code_dir()
+#     new_run_info(), start_monitor(), check_timing(),
+#     check_message_settings(), check_bar_counts(), portable_fun(),
+#     worker_open_log_portable(), unfinished_workers(), record_end(),
+#     package_code_dir()
 # =============================================================================
 
 #' Start a cluster whose progress is shown live in a monitor
@@ -381,10 +382,20 @@ run_with_monitor <- function(cl, expr, stop_cluster = TRUE) {
   log_dir <- attr(cl, "log_dir")
   if (is.null(log_dir)) stop("cl must come from monitored_cluster()", call. = FALSE)
   if (stop_cluster) on.exit(try(parallel::stopCluster(cl), silent = TRUE), add = TRUE)
-  # Errors: tryCatch (not withCallingHandlers), so only errors that really
-  # end `expr` count, not ones the code catches itself.
-  # Esc / Stop button: an "interrupt" condition. withCallingHandlers only
-  # notes it and lets it carry on, so stopping works exactly as before.
+  record_end(log_dir, expr)
+}
+
+# Run expr and record for the monitor how it ended badly: an error is
+# written to the "error" marker and passed on; Esc / the Stop button is
+# written to the "interrupted" marker. Used by run_with_monitor() and
+# monitored_run().
+# Errors: tryCatch (not withCallingHandlers), so only errors that really
+# end `expr` count, not ones the code catches itself.
+# Esc / Stop button: an "interrupt" condition. withCallingHandlers only
+# notes it and lets it carry on, so stopping works exactly as before.
+# log_dir: the run's log folder; expr: the code (evaluated here).
+# Returns the value of expr.
+record_end <- function(log_dir, expr) {
   tryCatch(
     withCallingHandlers(expr, interrupt = function(i) {
       write_marker(log_dir, "interrupted", "stopped by the user (Esc / Stop button)")
