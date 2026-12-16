@@ -298,7 +298,7 @@ clear_screen <- function(rstudio = FALSE) {
     # works in both Windows Terminal and the old console
     system("cmd /c cls")
   } else {
-    cat("\033[H\033[2J\033[3J")
+    cat(ansi_clear)
   }
 }
 
