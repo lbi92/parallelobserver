@@ -11,7 +11,8 @@
 #   open_monitor() with "auto", "rstudio", "window", "minimized"
 #   the option parallelobserver.window (window_mode())
 #   rstudio_terminal_available() outside RStudio
-#   monitor_command(): one line that cmd, PowerShell and Git Bash can run
+#   monitor_command(): one line that cmd, PowerShell and Git Bash can run;
+#   a command with a quoted path is not sent to the RStudio tab
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
 # Stops with an error at the first check that fails.
@@ -101,5 +102,10 @@ if (.Platform$OS.type == "windows") {
   w <- command_word(sp)
   stopifnot(dir.exists(gsub('"', "", w)), length(strsplit(w, " ")[[1]]) == 1 || grepl('^".*"$', w))
 }
+# a command with a quoted path is not sent to the RStudio tab (PowerShell
+# would not run it): an error, so open_monitor() uses its own window
+msg <- tryCatch({ launch_monitor_rstudio(d, cmd = '"C:/Program Files/R/bin/Rscript.exe" x'); "" },
+                error = conditionMessage)
+stopifnot(grepl("contains spaces", msg))
 
 cat("test_open_monitor.R: all passed\n")

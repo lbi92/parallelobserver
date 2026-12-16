@@ -116,7 +116,10 @@ command_word <- function(path) {
   if (.Platform$OS.type == "windows") {
     # p: the short path with forward slashes
     p <- gsub("\\", "/", shortPathName(normalizePath(path, winslash = "\\")), fixed = TRUE)
-    if (grepl("[[:space:]]", p)) p <- paste0('"', p, '"')  # short names switched off
+    # short names switched off: the path in quotes (works in cmd and Git
+    # Bash, but not as the first word in PowerShell, see
+    # launch_monitor_rstudio())
+    if (grepl("[[:space:]]", p)) p <- paste0('"', p, '"')
     p
   } else {
     shQuote(normalizePath(path))
@@ -139,9 +142,17 @@ monitor_command <- function(log_dir, rstudio = FALSE) {
 
 # Start the monitor in a new tab of RStudio's Terminal pane. Returns the
 # terminal's id. No PowerShell involved; the same on Windows, Mac and Linux.
-launch_monitor_rstudio <- function(log_dir) {
-  rstudioapi::terminalExecute(monitor_command(log_dir, rstudio = TRUE),
-                              workingDir = log_dir, show = TRUE)
+# A command with a path in quotes (Windows with short names switched off
+# and a space in a path) is not sent: if the terminal's shell is
+# PowerShell, a quoted first word is only text, not a program to run. The
+# error makes open_monitor() use its own window instead.
+# cmd: the command (only given in tests). Returns the terminal's id.
+launch_monitor_rstudio <- function(log_dir, cmd = monitor_command(log_dir, rstudio = TRUE)) {
+  if (grepl('"', cmd, fixed = TRUE)) {
+    stop("a path for the monitor contains spaces and Windows has no short name for it",
+         call. = FALSE)
+  }
+  rstudioapi::terminalExecute(cmd, workingDir = log_dir, show = TRUE)
 }
 
 # Open the monitor where window_mode() says. The arguments after log_dir
