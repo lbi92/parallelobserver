@@ -268,7 +268,7 @@ attach_monitor <- function(log_dir, new_window = TRUE) {
   if (new_window) {
     invisible(open_monitor(log_dir)$pid)
   } else {
-    monitor_loop(log_dir)
+    monitor_loop(log_dir, wait = FALSE)
   }
 }
 
@@ -401,10 +401,12 @@ current_events <- function(st) {
 # seconds. It ends when the run has ended, after max_cycles cycles (for
 # tests), when the log folder is gone, or when the run could not be read
 # max_failures times in a row (so a monitor in the background never keeps
-# running for nothing). log_dir: the run's log folder. Returns the last
-# status (invisibly; NULL when the run could not be read).
+# running for nothing). log_dir: the run's log folder; wait: at the end,
+# wait for Enter before returning (in the monitor's own window, so the
+# last screen stays; FALSE when it runs in the user's own R session).
+# Returns the last status (invisibly; NULL when the run could not be read).
 monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background = FALSE,
-                         max_failures = 20) {
+                         max_failures = 20, wait = TRUE) {
   # info: the run's settings
   info <- read_run_info(log_dir)
   if (!background) set_window_title(paste("parallel observer:", info$run_name))
@@ -488,7 +490,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
     # Enter" there: the tab keeps the last screen until the user closes it
     footer <- if (finished) {
       if (rstudio) "The run has ended. You can close this tab." else
-        "The run has ended. Press Enter to close the monitor."
+        if (wait) "The run has ended. Press Enter to close the monitor." else "The run has ended."
     } else
       sprintf("updated %s, next in %s s. Closing the monitor does not affect the run.",
               format(Sys.time(), "%H:%M:%S"), format(info$refresh))
@@ -506,7 +508,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
     used <- as.numeric(difftime(Sys.time(), cycle_start, units = "secs"))
     Sys.sleep(max(info$refresh - used, info$refresh / 2))
   }
-  if (finished && !rstudio && !background && interactive_console()) {
+  if (wait && finished && !rstudio && !background && interactive_console()) {
     tick("waiting for Enter")
     try(readLines(file("stdin"), n = 1L), silent = TRUE)
     tick("Enter pressed")
