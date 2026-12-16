@@ -213,7 +213,9 @@ new_run_info <- function(run_name, engine, log_dir, refresh, stall_minutes, bars
     code_dir = package_code_dir(),
     # version of the code this session runs (see code_version.R)
     code_fingerprint = .code_state$fingerprint %||% "",
-    # monitor_pid: the monitor's process, filled in by start_monitor()
+    # monitor_pid: the monitor's process, filled in by start_monitor(). Not
+    # read by the package: it is there for people, to see which process
+    # to end to close the monitor
     monitor_pid = "",
     # development aid: options(parallelobserver.debug = TRUE) makes the
     # monitor write its cycle timings to monitor_timing.log
