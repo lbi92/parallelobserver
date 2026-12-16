@@ -26,7 +26,8 @@
 #                             monitor_unix.R)
 #     attach_monitor()        reopen the monitor of a run (exported)
 #   Drawing
-#     ansi_clear, clear_screen(), draw_screen(), set_window_title()
+#     ansi_clear, clear_screen(), draw_screen(), write_utf16(),
+#     set_window_title()
 #   The loop
 #     write_quietly()         write a file, ignore failures
 #     current_events()        what to notify about
@@ -337,15 +338,12 @@ draw_screen <- function(lines, rstudio = FALSE) {
   if (.Platform$OS.type == "windows") {
     # ok: the fast way worked (else the slow way below is used)
     ok <- tryCatch({
-      # f: the screen file; text: the screen as one string; con: the file
-      # connection; path: its short path for cmd
+      # f: the screen file; text: the screen as one string; path: the
+      # file's short path for cmd
       f <- file.path(tempdir(), "parallelobserver_screen.txt")
       text <- paste0(if (rstudio) ansi_clear,
                      paste(enc2utf8(lines), collapse = "\r\n"), "\r\n")
-      con <- file(f, open = "wb")
-      writeBin(as.raw(c(0xFF, 0xFE)), con)
-      writeBin(iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]], con)
-      close(con)
+      write_utf16(f, text)
       path <- shortPathName(normalizePath(f, winslash = "\\"))
       identical(system(paste0('cmd /c "', if (!rstudio) "cls & ", 'type "', path, '""')), 0L)
     }, error = function(e) FALSE, warning = function(w) FALSE)
@@ -358,6 +356,18 @@ draw_screen <- function(lines, rstudio = FALSE) {
     clear_screen()
     cat(lines, sep = "\n")
   }
+  invisible(TRUE)
+}
+
+# Write text to file f as UTF-16 with a byte order mark (what cmd's
+# `type` shows correctly). The file is closed also when writing fails.
+# text: one string (UTF-8).
+write_utf16 <- function(f, text) {
+  # con: the file connection
+  con <- file(f, open = "wb")
+  on.exit(close(con))
+  writeBin(as.raw(c(0xFF, 0xFE)), con)
+  writeBin(iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]], con)
   invisible(TRUE)
 }
 
