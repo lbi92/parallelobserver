@@ -50,14 +50,18 @@
 #'   data.frame with one row per progress bar seen (columns `label`,
 #'   `marks`, `total`, `done`). Optional: `note` (short text shown instead of
 #'   the phase) and `messages` (data.frame(type, message), type `"NOTE"` or
-#'   `"WARNING"`). See the top of readers.R.
+#'   `"WARNING"`). See [read_nimble()] for a reader of this package.
 #' @return `fun`, invisibly.
 #' @examples
 #' \dontrun{
 #' # a sampler that prints "iteration 120 of 1000"
 #' read_mine <- function(text) {
 #'   m <- regmatches(text, gregexpr("iteration [0-9]+ of [0-9]+", text))[[1]]
-#'   if (!length(m)) return(list(phase = "preparing", bars = empty_bars()))
+#'   if (!length(m)) {
+#'     return(list(phase = "preparing",
+#'                 bars = data.frame(label = character(0), marks = integer(0),
+#'                                   total = integer(0), done = logical(0))))
+#'   }
 #'   n <- as.integer(strsplit(sub("iteration ", "", m[length(m)]), " of ")[[1]])
 #'   list(phase = if (n[1] < n[2]) "sampling" else "between",
 #'        bars = data.frame(label = "", marks = n[1], total = n[2], done = n[1] >= n[2]))
