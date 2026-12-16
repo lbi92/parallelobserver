@@ -16,6 +16,7 @@
 #     monitor_script_path()   where inst/scripts/monitor_main.R is
 #     base64_encode(), powershell_encoded()  a PowerShell command without
 #                             quoting problems (Windows window)
+#     ps_quote()              text made safe inside PowerShell's '...'
 #     window_mode()           where to show it (option parallelobserver.window)
 #     rstudio_terminal_available()  can this session open an RStudio tab?
 #     command_word(), monitor_command()  the command line that starts it
@@ -78,6 +79,14 @@ powershell_encoded <- function(script) {
   enc <- base64_encode(iconv(script, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]])
   c("-NoProfile", "-NonInteractive", "-EncodedCommand", enc)
 }
+
+# Text made safe inside a PowerShell '...' string: every single-quote
+# character is doubled. PowerShell also treats the typographic quotes
+# U+2018 to U+201B as single quotes, and R's own messages use them (e.g.
+# there is no package called <U+2018>x<U+2019>), so those are doubled too;
+# otherwise such a quote would end the string and the rest would run as
+# PowerShell code. x: character vector. Returns it changed.
+ps_quote <- function(x) gsub("(['\u2018\u2019\u201a\u201b])", "\\1\\1", x)
 
 # Where the monitor is shown: options(parallelobserver.window = ...)
 #   "auto" (default): a tab in RStudio's Terminal pane when this R session
@@ -221,11 +230,11 @@ launch_monitor <- function(log_dir) {
   script <- monitor_script_path(info$code_dir %||% "")
   if (.Platform$OS.type == "windows") {
     # rscript: Rscript.exe of this R version; cmdline: the window's command
-    # line; q(): doubles single quotes for PowerShell's '...' strings
+    # line; q(): makes text safe in PowerShell's '...' strings (ps_quote())
     rscript <- normalizePath(file.path(R.home("bin"), "Rscript.exe"), winslash = "\\")
     cmdline <- sprintf('"%s" "%s" "%s"', rscript, normalizePath(script, winslash = "\\"),
                        normalizePath(log_dir, winslash = "\\"))
-    q <- function(x) gsub("'", "''", x, fixed = TRUE)
+    q <- ps_quote
     # options(parallelobserver.window = "minimized"): start the window
     # minimized (it still shows up in the task bar)
     minimized <- identical(getOption("parallelobserver.window"), "minimized")
@@ -583,9 +592,9 @@ notify_popup <- function() {
       return(invisible(FALSE))
     }
     # Windows: a message box from PowerShell. clean(): makes text safe inside
-    # PowerShell's '...' (no line breaks or double quotes, ' doubled);
-    # cmd: the PowerShell code
-    clean <- function(x) gsub("'", "''", gsub("[\"\r\n]", " ", x))
+    # PowerShell's '...' (no line breaks or double quotes, single quotes
+    # doubled by ps_quote()); cmd: the PowerShell code
+    clean <- function(x) ps_quote(gsub("[\"\r\n]", " ", x))
     cmd <- sprintf(paste0("Add-Type -AssemblyName PresentationFramework; ",
                           "[System.Windows.MessageBox]::Show('%s', 'parallel observer: %s') | Out-Null"),
                    clean(event$message), clean(event$run_name))
@@ -594,7 +603,8 @@ notify_popup <- function() {
     invisible(TRUE)
   }
   # self-contained: can be saved and used in the monitor's process even
-  # when this package is not installed there
-  environment(f) <- globalenv()
+  # when this package is not installed there (its environment holds only
+  # ps_quote(), whose parent is the global environment)
+  environment(f) <- list2env(list(ps_quote = portable_fun(ps_quote)), parent = globalenv())
   f
 }

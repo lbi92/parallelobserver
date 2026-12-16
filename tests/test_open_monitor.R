@@ -13,7 +13,8 @@
 #   rstudio_terminal_available() outside RStudio
 #   monitor_command(): one line that cmd, PowerShell and Git Bash can run;
 #   a command with a quoted path is not sent to the RStudio tab
-#   base64_encode() (for PowerShell's -EncodedCommand, Windows window)
+#   base64_encode() (for PowerShell's -EncodedCommand, Windows window) and
+#   ps_quote() (text inside PowerShell's '...'; also in notify_popup())
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
 # Stops with an error at the first check that fails.
@@ -108,6 +109,19 @@ if (.Platform$OS.type == "windows") {
 msg <- tryCatch({ launch_monitor_rstudio(d, cmd = '"C:/Program Files/R/bin/Rscript.exe" x'); "" },
                 error = conditionMessage)
 stopifnot(grepl("contains spaces", msg))
+
+## text inside PowerShell's '...': every kind of single quote is doubled
+# (also the typographic ones R uses in messages, U+2018 to U+201B)
+stopifnot(identical(ps_quote("it's"), "it''s"),
+          identical(ps_quote("no package called \u2018x\u2019"),
+                    "no package called \u2018\u2018x\u2019\u2019"),
+          identical(ps_quote("\u201a\u201b"), "\u201a\u201a\u201b\u201b"),
+          identical(ps_quote("plain"), "plain"))
+# the pop-up function carries its own copy of ps_quote() (it runs in the
+# monitor's process, maybe without this package)
+f <- notify_popup()
+stopifnot(is.function(get("ps_quote", envir = environment(f))),
+          identical(parent.env(environment(f)), globalenv()))
 
 ## base64 for PowerShell
 stopifnot(base64_encode(charToRaw("Man")) == "TWFu", base64_encode(charToRaw("Ma")) == "TWE=",
