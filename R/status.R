@@ -21,6 +21,7 @@
 # What is inside:
 #   run_status()          the status of a run (exported)
 #   isFALSE_vec(), isTRUE_vec()   TRUE/FALSE tests for vectors with NAs
+#   state_for_file()      the monitor's memory as saved (without log texts)
 #   worker_memory()       the monitor's memory of one worker
 #   empty_workers()       the per-worker table with no rows
 #   new_state(), new_worker_state()   a fresh monitor memory
@@ -140,7 +141,9 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     ws <- worker_memory(state, k) %||% new_worker_state()
     text <- read_text(worker_log_file(log_dir, k))
     if (is.null(text)) {
-      text <- ws$last_text %||% ""      # could not read now: use last version
+      # could not read now: use the last version (in the monitor's memory;
+      # not kept in monitor_state.rds, see state_for_file())
+      text <- ws$last_text %||% ""
     } else {
       # size: the log's size; a change means the worker is still writing
       size <- nchar(text, type = "bytes")
@@ -375,6 +378,15 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
 # neither. x: logical vector, may contain NA.
 isFALSE_vec <- function(x) !is.na(x) & !x
 isTRUE_vec <- function(x) !is.na(x) & x
+
+# The monitor's memory as it is saved in monitor_state.rds: without the
+# last text of each log (kept in memory only, as a fallback for a moment
+# when a log cannot be read), so the file stays small however long the
+# logs get. state: the monitor's memory (new_state()). Returns it.
+state_for_file <- function(state) {
+  state$workers <- lapply(state$workers, function(ws) { ws$last_text <- NULL; ws })
+  state
+}
 
 # The monitor's memory for worker k (NULL if there is none yet)
 # state: the monitor's memory (new_state()); k: worker number

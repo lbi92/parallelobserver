@@ -496,7 +496,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
     tick("drawn")
     write_quietly(function(f) writeLines(c(txt_all, "", paste("updated", format(Sys.time()))), f, useBytes = TRUE),
                   file.path(log_dir, "status.txt"))
-    write_quietly(function(f) saveRDS(state, f), state_file)
+    write_quietly(function(f) saveRDS(state_for_file(state), f), state_file)
     tick("files written")
     if (finished || cycle >= max_cycles) break
     # keep the rhythm: an update every `refresh` seconds, counted from the

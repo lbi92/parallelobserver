@@ -145,6 +145,9 @@ write_marker(d, "done", "finished")
 # out: what the monitor printed (must be nothing); st: its last status
 out <- capture.output(st <- monitor_loop(d, max_cycles = 1, background = TRUE))
 stopifnot(!length(out), file.exists(file.path(d, "status.txt")), st$state == "done")
+# the saved memory has no copy of the logs (only the memory in the loop has)
+saved <- readRDS(file.path(d, "monitor_state.rds"))
+stopifnot(is.null(saved$workers[[1]]$last_text), !is.null(st$memory$workers[[1]]$last_text))
 
 ## a monitor that cannot read the run stops after max_failures tries
 # (here: an engine without a reader, so every cycle fails)
