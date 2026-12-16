@@ -126,7 +126,7 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   }
 
   # mark the cluster as monitored: errors in worker calls are logged
-  # (sendData method, worker_setup.R), and stopCluster() records the end
+  # (sendData method, worker_logging.R), and stopCluster() records the end
   register_sendData_method()
   for (k in seq_along(cl)) class(cl[[k]]) <- unique(c("observer_node", class(cl[[k]])))
   class(cl) <- unique(c("observed_cluster", class(cl)))

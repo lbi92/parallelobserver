@@ -251,7 +251,7 @@ observer_events <- function(text) {
 }
 
 # When the package is loaded: register the three readers, the method that
-# logs errors in worker calls (worker_setup.R), and remember the code
+# logs errors in worker calls (worker_logging.R), and remember the code
 # version (code_version.R).
 .onLoad <- function(libname, pkgname) {
   register_reader("nimble", read_nimble)
