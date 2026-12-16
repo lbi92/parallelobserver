@@ -449,6 +449,9 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
   # session runs older package code (code_version.R)
   ascii <- use_ascii()
   version_note <- code_version_note(info)
+  # notify_note: a line on the screen and in status.txt when the user's
+  # notify function failed (the last failure)
+  notify_note <- character(0)
   # development aid: run_info field "debug: TRUE" writes cycle timings
   # (debug_file; tick(label) writes one time stamp there)
   debug_file <- if (identical(info$debug, "TRUE")) file.path(log_dir, "monitor_timing.log") else NULL
@@ -496,16 +499,18 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
         if (e$type %in% notify_on) {
           tryCatch(notify(list(type = e$type, message = e$message, run_name = info$run_name,
                                time = Sys.time(), log_dir = log_dir)),
-                   error = function(err) NULL)
+                   error = function(err) notify_note <<- paste0("The notify function failed (",
+                                                                e$type, "): ", conditionMessage(err)))
         }
         state$notified <- c(state$notified, key)
       }
     }
 
     # txt: the screen's text
-    txt <- c(format_status(st, ascii = ascii), version_note)
+    txt <- c(format_status(st, ascii = ascii), version_note, notify_note)
     # status.txt: the same, but with all messages, not cut (txt_all)
-    txt_all <- c(format_status(st, ascii = ascii, max_messages = Inf, width = Inf), version_note)
+    txt_all <- c(format_status(st, ascii = ascii, max_messages = Inf, width = Inf), version_note,
+                 notify_note)
     # finished: the run has ended (done, error, stopped, interrupted)
     finished <- st$state != "running"
     # RStudio's Terminal pane takes no input from the monitor, so no "Press

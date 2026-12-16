@@ -240,5 +240,10 @@ invisible(monitor_loop(d, max_cycles = 1, background = TRUE))
 invisible(monitor_loop(d, max_cycles = 1, background = TRUE))   # reopened: nothing new
 stopifnot(setequal(trimws(readLines(file.path(d, "sent.txt"))), c("done", "error")),
           length(readLines(file.path(d, "sent.txt"))) == 2)
+# a notify function that fails: the monitor goes on and says so in status.txt
+unlink(file.path(d, "monitor_state.rds"))   # forget what was sent
+saveRDS(function(event) stop("no mail server"), file.path(d, "notify.rds"))
+invisible(monitor_loop(d, max_cycles = 1, background = TRUE))
+stopifnot(any(grepl("notify function failed.*no mail server", readLines(file.path(d, "status.txt")))))
 
 cat("test_status.R: all passed\n")
