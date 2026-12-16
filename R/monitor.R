@@ -396,10 +396,13 @@ current_events <- function(st) {
 # nothing is drawn, status.txt and notifications as usual).
 # Each cycle: read the status (run_status()), send new notifications, draw
 # the screen, write status.txt and monitor_state.rds, wait `refresh`
-# seconds. It ends when the run has ended (or after max_cycles cycles, for
-# tests). log_dir: the run's log folder. Returns the last status
-# (invisibly).
-monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background = FALSE) {
+# seconds. It ends when the run has ended, after max_cycles cycles (for
+# tests), when the log folder is gone, or when the run could not be read
+# max_failures times in a row (so a monitor in the background never keeps
+# running for nothing). log_dir: the run's log folder. Returns the last
+# status (invisibly; NULL when the run could not be read).
+monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background = FALSE,
+                         max_failures = 20) {
   # info: the run's settings
   info <- read_run_info(log_dir)
   if (!background) set_window_title(paste("parallel observer:", info$run_name))
@@ -425,8 +428,12 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
   debug_file <- if (identical(info$debug, "TRUE")) file.path(log_dir, "monitor_timing.log") else NULL
   tick <- function(label) if (!is.null(debug_file))
     cat(format(Sys.time(), "%H:%M:%OS2"), cycle, label, "\n", file = debug_file, append = TRUE)
-  # cycle: number of the update; cycle_start: when it began
+  # cycle: number of the update; cycle_start: when it began; failures:
+  # cycles in a row in which the run could not be read; finished: the run
+  # has ended
   cycle <- 0
+  failures <- 0
+  finished <- FALSE
   repeat {
     cycle <- cycle + 1
     cycle_start <- Sys.time()
@@ -435,12 +442,24 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
     st <- tryCatch(run_status(log_dir, state = state), error = function(e) e)
     tick("status read")
     if (inherits(st, "error")) {
-      clear_screen(rstudio)
-      cat("parallel observer: could not read the run (", conditionMessage(st), ")\n",
-          "Trying again in ", info$refresh, " s. The run itself is not affected.\n", sep = "")
+      failures <- failures + 1
+      # give_up: the log folder is gone, or reading failed too often
+      give_up <- !dir.exists(log_dir) || failures >= max_failures
+      if (!background) {
+        clear_screen(rstudio)
+        cat("parallel observer: could not read the run (", conditionMessage(st), ")\n",
+            if (give_up) "The monitor stops here." else
+              paste0("Trying again in ", info$refresh, " s."),
+            " The run itself is not affected.\n", sep = "")
+      }
+      if (give_up || cycle >= max_cycles) {
+        st <- NULL
+        break
+      }
       Sys.sleep(info$refresh)
       next
     }
+    failures <- 0
     state <- st$memory
 
     # notifications (opt-in): every event not yet sent (key not in

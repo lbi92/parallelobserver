@@ -12,7 +12,8 @@
 #   has_display(); linux_terminal_command(); parse_ps_output()
 #   write_mac_command_file() (read back by a POSIX shell when there is one)
 #   open_monitor() on Mac / Linux: window, background, RStudio Terminal
-#   monitor_loop() in the background; monitor_words(); run_detached()
+#   monitor_loop() in the background, and stopping when it cannot read
+#   the run; monitor_words(); run_detached()
 #   (only on Mac / Linux)
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
@@ -144,6 +145,19 @@ write_marker(d, "done", "finished")
 # out: what the monitor printed (must be nothing); st: its last status
 out <- capture.output(st <- monitor_loop(d, max_cycles = 1, background = TRUE))
 stopifnot(!length(out), file.exists(file.path(d, "status.txt")), st$state == "done")
+
+## a monitor that cannot read the run stops after max_failures tries
+# (here: an engine without a reader, so every cycle fails)
+d2 <- file.path(tempdir(), "unix_test_unreadable")
+dir.create(d2, showWarnings = FALSE)
+write_run_info(d2, list(run_name = "bad", engine = "no_such_engine", log_dir = d2, n_workers = 1,
+                        start_time = "2026-12-07 10:00:00", main_pid = Sys.getpid(),
+                        main_name = "", worker_pids = "", worker_name = "", refresh = 1,
+                        stall_minutes = 60, bars_per_worker = NA, notify_on = "",
+                        code_dir = "", monitor_pid = ""))
+out <- capture.output(st <- monitor_loop(d2, background = TRUE, max_failures = 2))
+stopifnot(is.null(st), !length(out))
+unlink(d2, recursive = TRUE)
 
 ## the monitor command for the background (words, no shell quoting needed)
 # w: the command's words
