@@ -9,7 +9,8 @@
 #
 # What is inside (each "##" block is one group of checks):
 #   progress and time left of 3 workers; a stalled worker
-#   errors in a log; the done / error / interrupted markers and which wins
+#   errors in a log; the done / error / interrupted markers and which wins;
+#   a marker file that is still empty
 #   unfinished_workers(); a failed worker
 #   several bars per worker ("chunks"); 40 workers
 #   pids_alive(); a log that cannot be read
@@ -106,6 +107,11 @@ stopifnot(any(grepl("STATUS: STOPPED BEFORE THE CHAINS FINISHED \\(at 45%\\)", t
 # ... but an error still wins over it
 write_marker(d, "error", "boom")
 stopifnot(run_status(d, now = at(10), check_processes = FALSE)$state == "error")
+# a marker file that is still empty (being written) does not count yet
+d <- fake_run(1)
+file.create(marker_file(d, "error"))
+stopifnot(is.null(read_marker(d, "error")),
+          run_status(d, now = at(1), check_processes = FALSE)$state == "running")
 
 ## unfinished_workers: finished bars, spare workers, chunks
 d <- fake_run(3)

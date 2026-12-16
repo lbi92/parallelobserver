@@ -97,14 +97,16 @@ write_marker <- function(log_dir, what, message = "") {
 }
 
 # Read a marker file. Returns list(time, message), or NULL when there is
-# no such marker.
+# no such marker. A marker that exists but is still empty (the main
+# session is writing it right now) or cannot be read counts as not there
+# yet: the next update sees it complete.
 read_marker <- function(log_dir, what) {
   # f: the file; x: its lines (1: time, the rest: the message)
   f <- marker_file(log_dir, what)
   if (!file.exists(f)) return(NULL)
   x <- tryCatch(readLines(f, warn = FALSE), error = function(e) character(0))
-  list(time = if (length(x)) as.POSIXct(x[1], tz = "") else NA,
-       message = paste(x[-1], collapse = "\n"))
+  if (!length(x)) return(NULL)
+  list(time = as.POSIXct(x[1], tz = ""), message = paste(x[-1], collapse = "\n"))
 }
 
 # Read a whole text file; NULL if it can't be read right now (another
