@@ -260,9 +260,11 @@ launch_monitor <- function(log_dir) {
 
 #' Reopen the monitor for a run
 #'
-#' E.g. after closing its window by accident. Only use it on log folders
-#' you trust: the monitor runs the notification function saved there
-#' (`notify.rds`) and the package code that `run_info.dcf` names.
+#' E.g. after closing its window by accident. If the run's monitor is still
+#' open, this starts a second one; then each notification comes twice, so
+#' close the old one first. Only use it on log folders you trust: the
+#' monitor runs the notification function saved there (`notify.rds`) and
+#' the package code that `run_info.dcf` names.
 #' @param log_dir The run's log folder.
 #' @param new_window `TRUE`: open the monitor again (in RStudio: a new tab in
 #'   the Terminal pane; otherwise a new window; see
