@@ -125,10 +125,10 @@ command_word <- function(path) {
   if (.Platform$OS.type == "windows") {
     # p: the short path with forward slashes
     p <- gsub("\\", "/", shortPathName(normalizePath(path, winslash = "\\")), fixed = TRUE)
-    # short names switched off: the path in quotes (works in cmd and Git
-    # Bash, but not as the first word in PowerShell, see
-    # launch_monitor_rstudio())
-    if (grepl("[[:space:]]", p)) p <- paste0('"', p, '"')
+    # a path with spaces (short names switched off) or with characters a
+    # shell treats specially (a short name keeps them, e.g. R&D or fit(2)):
+    # the path in quotes, so launch_monitor_rstudio() does not send it
+    if (grepl("[^A-Za-z0-9_./:~+-]", p)) p <- paste0('"', p, '"')
     p
   } else {
     shQuote(normalizePath(path))
@@ -151,14 +151,14 @@ monitor_command <- function(log_dir, rstudio = FALSE) {
 
 # Start the monitor in a new tab of RStudio's Terminal pane. Returns the
 # terminal's id. No PowerShell involved; the same on Windows, Mac and Linux.
-# A command with a path in quotes (Windows with short names switched off
-# and a space in a path) is not sent: if the terminal's shell is
-# PowerShell, a quoted first word is only text, not a program to run. The
-# error makes open_monitor() use its own window instead.
+# A command with a path in quotes (Windows: a space or a character such as
+# & ( ) ' % in a path, see command_word()) is not sent: the terminal's
+# shell may be cmd, PowerShell or Git Bash, and no one way of quoting works
+# in all three. The error makes open_monitor() use its own window instead.
 # cmd: the command (only given in tests). Returns the terminal's id.
 launch_monitor_rstudio <- function(log_dir, cmd = monitor_command(log_dir, rstudio = TRUE)) {
   if (grepl('"', cmd, fixed = TRUE)) {
-    stop("a path for the monitor contains spaces and Windows has no short name for it",
+    stop("a path for the monitor contains a space or a character such as & ( ) ' %",
          call. = FALSE)
   }
   rstudioapi::terminalExecute(cmd, workingDir = log_dir, show = TRUE)

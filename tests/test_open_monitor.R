@@ -109,12 +109,20 @@ if (.Platform$OS.type == "windows") {
   dir.create(sp, showWarnings = FALSE)
   w <- command_word(sp)
   stopifnot(dir.exists(gsub('"', "", w)), length(strsplit(w, " ")[[1]]) == 1 || grepl('^".*"$', w))
+  # a folder with characters a shell treats specially keeps them in its
+  # short name, so it is quoted (and then not sent to the RStudio tab)
+  for (name in c("R&D", "fit(2)")) {
+    sp <- file.path(tempdir(), name)
+    dir.create(sp, showWarnings = FALSE)
+    w <- command_word(sp)
+    stopifnot(grepl('^".*"$', w), dir.exists(gsub('"', "", w)))
+  }
 }
 # a command with a quoted path is not sent to the RStudio tab (PowerShell
 # would not run it): an error, so open_monitor() uses its own window
 msg <- tryCatch({ launch_monitor_rstudio(d, cmd = '"C:/Program Files/R/bin/Rscript.exe" x'); "" },
                 error = conditionMessage)
-stopifnot(grepl("contains spaces", msg))
+stopifnot(grepl("contains a space or a character", msg))
 
 ## text inside PowerShell's '...': every kind of single quote is doubled
 # (also the typographic ones R uses in messages, U+2018 to U+201B)
