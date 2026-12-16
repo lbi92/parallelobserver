@@ -597,4 +597,5 @@ R CMD check --no-manual parallelobserver_*.tar.gz
 ```
 
 `.Rbuildignore` keeps `dev/`, `tests/`, the folder READMEs and test logs
-out of the built package.
+out of the built package. So `R CMD check` does not run the unit tests;
+run them with `Rscript dev/run_unit_tests.R` (see `tests/README.md`).

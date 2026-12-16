@@ -13,6 +13,11 @@ Rscript dev/run_unit_tests.R
 Each file prints `<file>: all passed`; the first check that fails stops
 with an error. The tests use `stopifnot()` (no test framework needed).
 
+`tests/` is left out of the built package (`.Rbuildignore`), so
+`R CMD check` does not run these tests: most of them test internal
+functions, which `dev/run_unit_tests.R` makes available by loading the
+package from its source folder. Run them yourself before a commit.
+
 ## Files
 
 | file | what it tests |
