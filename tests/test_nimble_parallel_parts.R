@@ -13,7 +13,7 @@
 #   split_chains(), chain_seeds(), choose_ncores()
 #   combine_chain_results(), assemble_nimble_result()
 #   code_names(), collect_worker_objects(), find_user_object(),
-#   explain_worker_error()
+#   explain_worker_error(), stop_workers()
 #   capturing nimbleFunctions and defining them again (needs nimble;
 #   skipped when nimble is not installed)
 #
@@ -80,6 +80,20 @@ stopifnot(identical(names(f$values), "big"))
 stopifnot(is.null(find_user_object("dnorm", e)), identical(find_user_object("sw", e), e))
 stopifnot(grepl("Hint", explain_worker_error("density function for dHN is not available")),
           !grepl("Hint", explain_worker_error("something else")))
+
+## stopping the workers: only processes with the recorded program name
+# tab: a fake process table (pid 11 is still the worker, pid 12 has been
+# reused by another program); killed: the pids the fake kill() was given
+tab <- data.frame(pid = c(11L, 12L), name = c("Rscript.exe", "chrome.exe"), stringsAsFactors = FALSE)
+killed <- integer(0)
+fake_kill <- function(p) killed <<- c(killed, p)
+stopifnot(identical(stop_workers(c(11L, 12L, 13L), "Rscript.exe", tab, fake_kill), 11L),
+          identical(killed, 11L))
+# no recorded name: nothing is stopped
+killed <- integer(0)
+stopifnot(!length(stop_workers(c(11L, 12L), "", tab, fake_kill)),
+          !length(stop_workers(c(11L, 12L), NA_character_, tab, fake_kill)),
+          !length(stop_workers(c(11L, 12L), NULL, tab, fake_kill)), !length(killed))
 
 ## nimbleFunctions: captured from their parts and defined again
 if (requireNamespace("nimble", quietly = TRUE)) {

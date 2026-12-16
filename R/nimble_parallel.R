@@ -226,10 +226,10 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
                           refresh = refresh, stall_minutes = stall_minutes, bars_total = nchains,
                           notify = notify, notify_on = notify_on, show_notes = show_notes,
                           max_messages = max_messages, open_window = open_window)
-  # log_dir: the run's log folder; worker_pids: the workers' process ids
-  # (to stop them after Esc or an error)
+  # log_dir: the run's log folder; run_info: its settings, with the workers'
+  # process ids and program name (to stop them after Esc or an error)
   log_dir <- attr(cl, "log_dir")
-  worker_pids <- tryCatch(read_run_info(log_dir)$worker_pids, error = function(e) integer(0))
+  run_info <- tryCatch(read_run_info(log_dir), error = function(e) list())
   message("parallelobserver: ", nchains, " chain", if (nchains > 1) "s", " on ", length(jobs),
           " worker", if (length(jobs) > 1) "s", " (",
           paste(vapply(seq_along(jobs), function(w) paste0("worker ", w, ": chain",
@@ -239,7 +239,7 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
   # finished: the run got through; otherwise (Esc, error) the workers are
   # stopped on the way out, so they do not keep sampling
   finished <- FALSE
-  on.exit(if (!finished) stop_workers(worker_pids), add = TRUE)
+  on.exit(if (!finished) stop_workers(run_info$worker_pids, run_info$worker_name), add = TRUE)
   # res: list(chains = each worker's result, waic = WAIC or NULL);
   # out: the workers' results; all_samples: all chains' samples in one
   # matrix (for WAIC)
@@ -369,17 +369,23 @@ assemble_nimble_result <- function(chains, nchains, samples, samplesAsCodaMCMC, 
 
 # Stop the worker processes of this run (after Esc / Stop or an error):
 # otherwise they would keep sampling until their chains are done. Only
-# processes that are still the run's workers (same id and program name).
-# pids: the workers' process ids. Returns TRUE when there were any to check
-# (invisibly).
-stop_workers <- function(pids) {
+# processes that are still the run's workers: the same process id AND the
+# program name recorded when the workers started (process ids get reused,
+# so a process with only the same id may be an unrelated program). Without
+# a recorded name nothing is stopped.
+# pids: the workers' process ids; name: their program name from
+# run_info.dcf (e.g. "Rscript.exe"); table: a process table (process.R),
+# read here if not given; kill: the function that stops one process (only
+# replaced in tests).
+# Returns the process ids that were stopped (invisibly).
+stop_workers <- function(pids, name, table = NULL, kill = tools::pskill) {
   pids <- pids[!is.na(pids)]
-  if (!length(pids)) return(invisible(FALSE))
-  # names: the processes' program names now; alive: still the same program
-  names <- process_names(pids)
-  alive <- pids_alive(pids, names = names)
-  for (p in pids[alive %in% TRUE]) try(tools::pskill(p), silent = TRUE)
-  invisible(TRUE)
+  if (!length(pids) || is.null(name) || is.na(name) || !nzchar(name)) return(invisible(integer(0)))
+  # alive: TRUE where the process still runs and has the recorded name
+  alive <- pids_alive(pids, names = rep(name, length(pids)), table = table)
+  stopped <- pids[alive %in% TRUE]
+  for (p in stopped) try(kill(p), silent = TRUE)
+  invisible(stopped)
 }
 
 # A clearer error message from the workers, with a hint when something the
