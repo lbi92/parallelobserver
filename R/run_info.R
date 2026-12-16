@@ -113,19 +113,28 @@ read_marker <- function(log_dir, what) {
 # apart); NULL if it still can't be read (the monitor then uses the last
 # version it read, see run_status()). A file that does not exist (yet)
 # gives "".
-# Bytes that are not valid UTF-8 (e.g. a character cut in two because the
-# worker was writing it right then) are shown as <xx>: one invalid byte
-# would otherwise make every regular expression on the text fail, and with
-# it the status of the whole run.
+# The file is read as bytes: zero bytes (left e.g. by a crash) are
+# dropped, as R strings cannot hold them. In a UTF-8 session, bytes that
+# are not valid UTF-8 (e.g. a character cut in two because the worker was
+# writing it right then) are shown as <xx>: one invalid byte would
+# otherwise make every regular expression on the text fail, and with it
+# the status of the whole run. (In other sessions every byte is a valid
+# character, and the text stays as it is.)
 read_text <- function(f, tries = 3) {
   if (!file.exists(f)) return("")
   for (i in seq_len(tries)) {
-    # x: the text (NULL when reading failed); n: the file's size in bytes
+    # x: the text (NULL when reading failed); n: the file's size in bytes;
+    # b: its bytes
     x <- tryCatch({
       n <- file.size(f)
-      x <- if (is.na(n) || n == 0) "" else readChar(f, n, useBytes = TRUE)
-      if (!validUTF8(x)) x <- iconv(x, "UTF-8", "UTF-8", sub = "byte")
-      x
+      if (is.na(n) || n == 0) "" else {
+        b <- readBin(f, "raw", n)
+        x <- rawToChar(b[b != as.raw(0)])
+        if (isTRUE(l10n_info()[["UTF-8"]]) && !validUTF8(x)) {
+          x <- iconv(x, "UTF-8", "UTF-8", sub = "byte")
+        }
+        x
+      }
     }, error = function(e) NULL, warning = function(w) NULL)
     if (!is.null(x)) return(x)
     if (i < tries) Sys.sleep(0.2)

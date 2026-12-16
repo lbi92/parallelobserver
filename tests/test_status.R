@@ -13,7 +13,8 @@
 #   a marker file that is still empty
 #   unfinished_workers(); a failed worker
 #   several bars per worker ("chunks"); 40 workers
-#   pids_alive(); a log that cannot be read; a log with invalid UTF-8
+#   pids_alive(); a log that cannot be read; a log with a zero byte or
+#   with invalid UTF-8
 #   workers started by a sampler package (monitored_run, bars_total)
 #   notifications: current_events(), each sent once (also after reopening)
 #
@@ -177,6 +178,13 @@ s2 <- tryCatch(run_status(d, state = s$memory, now = at(2), check_processes = FA
                finally = assign("read_text", real_read_text, envir = ns))
 stopifnot(s2$workers$marks == 7)
 
+## a log with a zero byte in it (e.g. after a crash): read without it
+d <- fake_run(1)
+con <- file(worker_log_file(d, 1), "wb")
+writeBin(c(charToRaw(ruler), as.raw(0), charToRaw(paste0("\n|", strrep("-", 4)))), con)
+close(con)
+stopifnot(run_status(d, now = at(1), check_processes = FALSE)$workers$marks == 4)
+
 ## a log ending in half a character (not valid UTF-8): read, no error
 # con: the log file, written byte by byte
 d <- fake_run(1)
@@ -184,7 +192,8 @@ con <- file(worker_log_file(d, 1), "wb")
 writeBin(c(charToRaw(paste0(ruler, "\n|", strrep("-", 9))), as.raw(c(0xe2, 0x96))), con)
 close(con)
 s <- run_status(d, now = at(1), check_processes = FALSE)
-stopifnot(s$workers$marks == 9, validUTF8(read_text(worker_log_file(d, 1))))
+stopifnot(s$workers$marks == 9)
+if (isTRUE(l10n_info()[["UTF-8"]])) stopifnot(validUTF8(read_text(worker_log_file(d, 1))))
 
 ## workers started by a sampler package (monitored_run): counted from the
 ## logs, process ids read from the first log line; bars_total = 3 chains
