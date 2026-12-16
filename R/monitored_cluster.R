@@ -16,8 +16,7 @@
 #     warn_if_outdated(), default_run_name(), prepare_log_dir(),
 #     new_run_info(), start_monitor(), check_timing(),
 #     check_message_settings(), check_bar_counts(), portable_fun(),
-#     worker_open_log_portable(), unfinished_workers(), record_end(),
-#     package_code_dir()
+#     unfinished_workers(), record_end(), package_code_dir()
 # =============================================================================
 
 #' Start a cluster whose progress is shown live in a monitor
@@ -93,11 +92,6 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   if (is.null(run_name)) run_name <- default_run_name()
   log_dir <- prepare_log_dir(log_dir, run_name)
 
-  # split: TRUE = a worker's output goes to its own log AND on to where it
-  # went before (e.g. the user's own outfile of makeCluster()), so that
-  # keeps working (see worker_open_log(), worker_logging.R)
-  split <- TRUE
-
   # cl: the workers, started by parallel as usual
   cl <- parallel::makeCluster(n, ...)
   # From here on, nothing may break the user's run: problems with the
@@ -110,10 +104,13 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   # its id); logs: the log file of each worker
   pids <- tryCatch({
     logs <- vapply(seq_along(cl), function(k) worker_log_file(log_dir, k), character(1))
+    # split = TRUE: a worker's printed output goes to its own log AND on to
+    # where it went before (e.g. the user's own outfile of makeCluster());
+    # see worker_open_log(), worker_logging.R
     # (argument names must not clash with clusterApply's own: x, fun)
-    unlist(parallel::clusterApply(cl, seq_along(cl), function(k, log_files, use_split, opener) {
-      opener(k, log_files[k], use_split)
-    }, log_files = logs, use_split = split, opener = worker_open_log_portable()))
+    unlist(parallel::clusterApply(cl, seq_along(cl), function(k, log_files, opener) {
+      opener(k, log_files[k], split = TRUE)
+    }, log_files = logs, opener = portable_fun(worker_open_log)))
   }, error = function(e) {
     warning("parallelobserver: could not set up worker logs: ", conditionMessage(e), call. = FALSE)
     integer(0)
@@ -299,10 +296,6 @@ portable_fun <- function(f) {
   environment(f) <- globalenv()
   f
 }
-
-# worker_open_log with an environment the worker can use without this
-# package installed.
-worker_open_log_portable <- function() portable_fun(worker_open_log)
 
 #' Stop a monitored cluster and record the end of the run
 #'
