@@ -274,13 +274,14 @@ check_message_settings <- function(show_notes, max_messages) {
   invisible(TRUE)
 }
 
-# Check bars_per_worker and bars_total: each NA or a number >= 1, and not
-# both given. Stops with a clear message otherwise. Returns TRUE (invisibly).
+# Check bars_per_worker and bars_total: each NA or a whole number >= 1, and
+# not both given. Stops with a clear message otherwise. Returns TRUE
+# (invisibly).
 check_bar_counts <- function(bars_per_worker, bars_total) {
-  # ok(x): one value, NA or a number >= 1
-  ok <- function(x) length(x) == 1 && (is.na(x) || (is.numeric(x) && x >= 1))
+  # ok(x): one value, NA or a whole number >= 1
+  ok <- function(x) length(x) == 1 && (is.na(x) || (is.numeric(x) && x >= 1 && x == floor(x)))
   if (!ok(bars_per_worker) || !ok(bars_total)) {
-    stop("bars_per_worker and bars_total must be NA or a number >= 1", call. = FALSE)
+    stop("bars_per_worker and bars_total must be NA or a whole number >= 1", call. = FALSE)
   }
   if (!is.na(bars_per_worker) && !is.na(bars_total)) {
     stop("Give either bars_per_worker or bars_total, not both.", call. = FALSE)

@@ -276,7 +276,9 @@ choose_ncores <- function(ncores, nchains) {
     if (is.na(cores)) cores <- 2
     ncores <- max(1, cores - 1)
   }
-  if (!is.numeric(ncores) || length(ncores) != 1 || ncores < 1) stop("ncores must be a number >= 1", call. = FALSE)
+  if (!is.numeric(ncores) || length(ncores) != 1 || is.na(ncores) || ncores < 1) {
+    stop("ncores must be a number >= 1", call. = FALSE)
+  }
   as.integer(min(floor(ncores), nchains))
 }
 

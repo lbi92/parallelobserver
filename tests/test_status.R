@@ -212,9 +212,6 @@ stopifnot(identical(unfinished_workers(d), integer(0)))
 # not all bars done -> interrupted is detected
 put(d, 2, paste0(head_line(2, 4343), "SAMPLING FOR MODEL 'm' NOW (CHAIN 2).\n", it(2, 1), done_chain(2)))
 stopifnot(length(unfinished_workers(d)) == 2)
-## bars_per_worker and bars_total together are refused
-stopifnot(inherits(try(check_bar_counts(2, 3), silent = TRUE), "try-error"))
-
 ## base64 for PowerShell
 stopifnot(base64_encode(charToRaw("Man")) == "TWFu", base64_encode(charToRaw("Ma")) == "TWE=",
           base64_encode(charToRaw("M")) == "TQ==")

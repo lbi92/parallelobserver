@@ -5,12 +5,13 @@
 # Author:  Lukas Bierhoff
 #
 # What monitored_cluster() / monitored_run() check before anything starts:
-# the timing settings (check_timing()) and the log folder
-# (prepare_log_dir()). Uses folders in tempdir(); starts no workers and
+# the timing settings (check_timing()), the bar counts, the number of
+# workers and the log folder (prepare_log_dir()). Uses folders in tempdir(); starts no workers and
 # opens no windows.
 #
 # What is inside (each "##" block is one group of checks):
 #   check_timing(): refresh and stall_minutes
+#   check_bar_counts() and choose_ncores(): bar counts, number of workers
 #   prepare_log_dir(): a new folder, a folder with files of an earlier run,
 #   a folder that cannot be created
 #
@@ -28,6 +29,17 @@ for (r in list(0, 0.5, -1, NA, Inf, "30", c(10, 20))) {
 }
 for (s in list(0, -5, NA, "60", c(1, 2))) {
   stopifnot(grepl("stall_minutes must be", err(check_timing(30, s))))
+}
+
+## bar counts and the number of workers
+stopifnot(isTRUE(check_bar_counts(NA, NA)), isTRUE(check_bar_counts(3, NA)), isTRUE(check_bar_counts(NA, 6)))
+for (b in list(0, 2.5, -1, "3", c(1, 2))) {
+  stopifnot(grepl("whole number", err(check_bar_counts(b, NA))),
+            grepl("whole number", err(check_bar_counts(NA, b))))
+}
+stopifnot(grepl("not both", err(check_bar_counts(2, 3))))
+for (n in list(NA, NA_real_, 0, "2", c(1, 2))) {
+  stopifnot(grepl("ncores must be", err(choose_ncores(n, 4))))
 }
 
 ## the log folder
