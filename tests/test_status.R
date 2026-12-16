@@ -161,10 +161,21 @@ alive <- pids_alive(c(Sys.getpid(), 999999L))
 stopifnot(identical(alive, c(TRUE, FALSE)))
 
 ## a log that cannot be read right now -> last version is used, no error
+# ns: where run_status() finds read_text(); real_read_text: the real one,
+# put back afterwards (meanwhile every read fails, so the 9 marks written
+# now are not seen and the 7 from the last read are used)
 d <- fake_run(1)
 put(d, 1, paste0(ruler, "\n|", strrep("-", 7)))
 s <- run_status(d, now = at(1), check_processes = FALSE)
 stopifnot(s$workers$marks == 7)
+ns <- environment(run_status)
+real_read_text <- get("read_text", envir = ns)
+if (bindingIsLocked("read_text", ns)) unlockBinding("read_text", ns)
+put(d, 1, paste0(ruler, "\n|", strrep("-", 9)))
+assign("read_text", function(f, tries = 3) NULL, envir = ns)
+s2 <- tryCatch(run_status(d, state = s$memory, now = at(2), check_processes = FALSE),
+               finally = assign("read_text", real_read_text, envir = ns))
+stopifnot(s2$workers$marks == 7)
 
 ## a log ending in half a character (not valid UTF-8): read, no error
 # con: the log file, written byte by byte
