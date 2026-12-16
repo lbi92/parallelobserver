@@ -30,6 +30,10 @@ write_run_info(d, list(run_name = "test", engine = "nimble", log_dir = d, n_work
                        stall_minutes = 60, bars_per_worker = NA, notify_on = "",
                        code_dir = package_code_dir(), monitor_pid = ""))
 
+# These checks are about the choice between the RStudio tab and an own
+# window, so they run as on Windows (unix = FALSE) on every system: on Mac /
+# Linux without a screen the real background monitor would start otherwise.
+# (The Mac / Linux choices are tested in test_unix.R.)
 # opened: which stand-in openers were called, in order
 # fake_rstudio() / fake_window(): stand-ins for opening the RStudio
 # Terminal pane / an own window (they only note that they were called)
@@ -43,30 +47,30 @@ broken_rstudio <- function(log_dir) stop("no terminal")
 quiet <- function(expr) suppressMessages(expr)
 
 ## "auto": RStudio Terminal pane when available, else own window
-r <- quiet(open_monitor(d, "auto", rstudio_ok = TRUE, fake_rstudio, fake_window))
+r <- quiet(open_monitor(d, "auto", rstudio_ok = TRUE, fake_rstudio, fake_window, unix = FALSE))
 stopifnot(r$where == "rstudio", is.na(r$pid), identical(opened, "rstudio"))
 opened <- character(0)
-r <- quiet(open_monitor(d, "auto", rstudio_ok = FALSE, fake_rstudio, fake_window))
+r <- quiet(open_monitor(d, "auto", rstudio_ok = FALSE, fake_rstudio, fake_window, unix = FALSE))
 stopifnot(r$where == "window", r$pid == 1234L, identical(opened, "window"))
 
 ## the Terminal pane fails -> own window, with a message
 opened <- character(0)
 msg <- character(0)
-r <- withCallingHandlers(open_monitor(d, "auto", rstudio_ok = TRUE, broken_rstudio, fake_window),
+r <- withCallingHandlers(open_monitor(d, "auto", rstudio_ok = TRUE, broken_rstudio, fake_window, unix = FALSE),
                          message = function(m) { msg <<- c(msg, conditionMessage(m)); invokeRestart("muffleMessage") })
 stopifnot(r$where == "window", identical(opened, "window"), any(grepl("no terminal", msg)))
 
 ## "rstudio" outside RStudio -> own window, with a message
 opened <- character(0)
 msg <- character(0)
-r <- withCallingHandlers(open_monitor(d, "rstudio", rstudio_ok = FALSE, fake_rstudio, fake_window),
+r <- withCallingHandlers(open_monitor(d, "rstudio", rstudio_ok = FALSE, fake_rstudio, fake_window, unix = FALSE),
                          message = function(m) { msg <<- c(msg, conditionMessage(m)); invokeRestart("muffleMessage") })
 stopifnot(r$where == "window", any(grepl("not available", msg)))
 
 ## "window" / "minimized": own window even in RStudio
 for (m in c("window", "minimized")) {
   opened <- character(0)
-  r <- quiet(open_monitor(d, m, rstudio_ok = TRUE, fake_rstudio, fake_window))
+  r <- quiet(open_monitor(d, m, rstudio_ok = TRUE, fake_rstudio, fake_window, unix = FALSE))
   stopifnot(r$where == "window", identical(opened, "window"))
 }
 
@@ -84,9 +88,11 @@ if (!identical(Sys.getenv("RSTUDIO"), "1")) stopifnot(!rstudio_terminal_availabl
 
 ## the command: Rscript monitor_main.R <log_dir>, readable by cmd, PowerShell
 ## and Git Bash on Windows (no spaces, no backslashes, no quotes)
-# cmd: the command; words: its three words; long: the words as long paths
+# cmd: the command; words: its three words (scan() reads them like a shell,
+# without the quotes Mac / Linux put around paths); long: the words as long
+# paths
 cmd <- monitor_command(d)
-words <- strsplit(cmd, " ", fixed = TRUE)[[1]]
+words <- scan(text = cmd, what = "", quiet = TRUE)
 # (on Windows the words are short 8.3 names; normalizePath() gives the long ones)
 long <- normalizePath(gsub('"', "", words), winslash = "/")
 stopifnot(length(words) == 3, grepl("Rscript", basename(long[1]), ignore.case = TRUE),
