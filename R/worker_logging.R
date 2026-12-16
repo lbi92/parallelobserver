@@ -108,7 +108,7 @@ sendData.observer_node <- function(node, data) {
 
 # Register sendData.observer_node() inside the parallel package, so that
 # parallel's own functions (clusterApply, parLapply, ...) use it for our
-# nodes. Called when a monitored cluster is made.
+# nodes. Called once when the package is loaded (.onLoad).
 register_sendData_method <- function() {
   registerS3method("sendData", "observer_node", sendData.observer_node,
                    envir = asNamespace("parallel"))
