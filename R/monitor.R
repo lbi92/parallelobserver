@@ -614,7 +614,11 @@ notify_popup <- function() {
   }
   # self-contained: can be saved and used in the monitor's process even
   # when this package is not installed there (its environment holds only
-  # ps_quote(), whose parent is the global environment)
-  environment(f) <- list2env(list(ps_quote = portable_fun(ps_quote)), parent = globalenv())
+  # a copy of ps_quote(), q, whose parent is the global environment; done
+  # here, not with portable_fun(), so this file works on its own, see
+  # dev/popup_test.R)
+  q <- ps_quote
+  environment(q) <- globalenv()
+  environment(f) <- list2env(list(ps_quote = q), parent = globalenv())
   f
 }
