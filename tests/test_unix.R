@@ -139,7 +139,7 @@ write_run_info(d, list(run_name = "bg", engine = "nimble", log_dir = d, n_worker
                        start_time = "2026-12-07 10:00:00", main_pid = Sys.getpid(),
                        main_name = "", worker_pids = "", worker_name = "", refresh = 1,
                        stall_minutes = 60, bars_per_worker = NA, notify_on = "",
-                       code_dir = "", monitor_pid = ""))
+                       code_dir = ""))
 writeLines("[observer] log started", worker_log_file(d, 1))
 write_marker(d, "done", "finished")
 # out: what the monitor printed (must be nothing); st: its last status
@@ -157,7 +157,7 @@ write_run_info(d2, list(run_name = "bad", engine = "no_such_engine", log_dir = d
                         start_time = "2026-12-07 10:00:00", main_pid = Sys.getpid(),
                         main_name = "", worker_pids = "", worker_name = "", refresh = 1,
                         stall_minutes = 60, bars_per_worker = NA, notify_on = "",
-                        code_dir = "", monitor_pid = ""))
+                        code_dir = ""))
 out <- capture.output(st <- monitor_loop(d2, background = TRUE, max_failures = 2))
 stopifnot(is.null(st), !length(out))
 unlink(d2, recursive = TRUE)

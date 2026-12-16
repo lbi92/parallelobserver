@@ -26,7 +26,7 @@ write_run_info(d, list(run_name = "fake", engine = "nimble", log_dir = d, n_work
                        main_pid = main_pid, main_name = process_names(main_pid),
                        worker_pids = "", worker_name = "", refresh = 5, stall_minutes = 60,
                        bars_per_worker = NA, notify_on = "", code_dir = package_code_dir(),
-                       monitor_pid = "", debug = if (length(args) > 2) "TRUE" else "FALSE"))
+                       debug = if (length(args) > 2) "TRUE" else "FALSE"))
 # ruler: the first line of nimble's progress bar
 ruler <- "|-------------|-------------|-------------|-------------|"
 for (k in 1:2) writeLines(c("Compiling", ruler), worker_log_file(d, k))

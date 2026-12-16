@@ -34,7 +34,7 @@ fake_run <- function(n, B = NA) {
                          start_time = "2026-12-07 10:00:00", main_pid = 1, main_name = "",
                          worker_pids = "", worker_name = "", refresh = 30,
                          stall_minutes = 60, bars_per_worker = B, notify_on = "",
-                         code_dir = "", monitor_pid = ""))
+                         code_dir = ""))
   d
 }
 # put(): write text txt as the whole log of worker k in folder d
@@ -175,7 +175,7 @@ write_run_info(d, list(run_name = "dyn", engine = "stan", log_dir = d, n_workers
                        start_time = "2026-12-07 10:00:00", main_pid = 1, main_name = "",
                        worker_pids = "", worker_name = "", dynamic_workers = "TRUE",
                        refresh = 30, stall_minutes = 60, bars_per_worker = NA,
-                       bars_total = 3, notify_on = "", code_dir = "", monitor_pid = ""))
+                       bars_total = 3, notify_on = "", code_dir = ""))
 s <- run_status(d, now = at(0), check_processes = FALSE)
 stopifnot(nrow(s$workers) == 0, s$overall == 0, is.na(s$left_secs))
 stopifnot(any(grepl("waiting for the sampler", format_status(s, ascii = TRUE))))
@@ -219,8 +219,7 @@ d <- fake_run(1)
 write_run_info(d, list(run_name = "test", engine = "nimble", log_dir = d, n_workers = 1,
                        start_time = "2026-12-07 10:00:00", main_pid = Sys.getpid(), main_name = "",
                        worker_pids = "", worker_name = "", refresh = 1, stall_minutes = 60,
-                       bars_per_worker = NA, notify_on = "error stopped done", code_dir = "",
-                       monitor_pid = ""))
+                       bars_per_worker = NA, notify_on = "error stopped done", code_dir = ""))
 put(d, 1, "[observer] 2026-12-07 10:00:00 worker 1 pid 1 log started\n\n[observer] 2026-12-07 10:01:00 ERROR: boom\n")
 write_marker(d, "done", "finished")
 ev <- current_events(run_status(d))

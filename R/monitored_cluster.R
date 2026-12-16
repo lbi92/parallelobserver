@@ -212,10 +212,6 @@ new_run_info <- function(run_name, engine, log_dir, refresh, stall_minutes, bars
     code_dir = package_code_dir(),
     # version of the code this session runs (see code_version.R)
     code_fingerprint = .code_state$fingerprint %||% "",
-    # monitor_pid: the monitor's process, filled in by start_monitor(). Not
-    # read by the package: it is there for people, to see which process
-    # to end to close the monitor
-    monitor_pid = "",
     # development aid: options(parallelobserver.debug = TRUE) makes the
     # monitor write its cycle timings to monitor_timing.log
     debug = if (isTRUE(getOption("parallelobserver.debug"))) "TRUE" else "FALSE"
@@ -236,13 +232,12 @@ start_monitor <- function(info, notify, open_window) {
                                          conditionMessage(e), call. = FALSE))
   }
   if (isTRUE(open_window)) {
-    # mpid: the monitor's process id (NA when unknown or not opened)
-    mpid <- tryCatch(open_monitor(log_dir)$pid, error = function(e) {
+    # (run_info.dcf is not written again after this: the monitor may be
+    # reading it already)
+    tryCatch(open_monitor(log_dir), error = function(e) {
       warning("parallelobserver: could not open the monitor: ", conditionMessage(e),
               "\nThe run is not affected. Try attach_monitor(\"", log_dir, "\").", call. = FALSE)
-      NA_integer_
     })
-    if (!is.na(mpid)) { info$monitor_pid <- mpid; write_run_info(log_dir, info) }
   }
   invisible(info)
 }

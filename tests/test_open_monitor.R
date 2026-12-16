@@ -28,7 +28,7 @@ write_run_info(d, list(run_name = "test", engine = "nimble", log_dir = d, n_work
                        start_time = "2026-12-07 10:00:00", main_pid = 1, main_name = "",
                        worker_pids = "", worker_name = "", refresh = 30,
                        stall_minutes = 60, bars_per_worker = NA, notify_on = "",
-                       code_dir = package_code_dir(), monitor_pid = ""))
+                       code_dir = package_code_dir()))
 
 # These checks are about the choice between the RStudio tab and an own
 # window, so they run as on Windows (unix = FALSE) on every system: on Mac /

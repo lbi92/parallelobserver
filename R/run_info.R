@@ -69,7 +69,6 @@ read_run_info <- function(log_dir) {
   info$n_workers      <- as.integer(info$n_workers)
   info$main_pid       <- as.integer(info$main_pid)
   info$worker_pids    <- num(info$worker_pids)
-  info$monitor_pid    <- num(info$monitor_pid)
   info$refresh        <- as.numeric(info$refresh)
   info$stall_minutes  <- as.numeric(info$stall_minutes)
   # count(x): a bar count, NA when not given

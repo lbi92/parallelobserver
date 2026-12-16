@@ -33,8 +33,7 @@ fake_run <- function(n, show_notes = NULL, max_messages = NULL, bars_total = NA)
   info <- list(run_name = "msg", engine = "nimble", log_dir = d, n_workers = n,
                start_time = "2026-12-08 10:00:00", main_pid = 1, main_name = "",
                worker_pids = "", worker_name = "", refresh = 30, stall_minutes = 60,
-               bars_per_worker = NA, bars_total = bars_total, notify_on = "", code_dir = "",
-               monitor_pid = "")
+               bars_per_worker = NA, bars_total = bars_total, notify_on = "", code_dir = "")
   if (!is.null(show_notes)) info$show_notes <- if (show_notes) "TRUE" else "FALSE"
   if (!is.null(max_messages)) info$max_messages <- max_messages
   write_run_info(d, info)
