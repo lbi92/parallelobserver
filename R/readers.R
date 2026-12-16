@@ -31,7 +31,6 @@
 #   read_nimble()           the nimble reader (exported)
 #   nimble_messages()       nimble's [Note] / [Warning] lines
 #   observer_events()       the errors / warnings this package logged
-#   .onLoad()               what happens when the package is loaded
 # (The rstan and JAGS readers are in readers_stan_jags.R.)
 # =============================================================================
 
@@ -248,15 +247,4 @@ observer_events <- function(text) {
   m <- regmatches(ev, regexec("^\\[observer\\] ([0-9-]+ [0-9:]+) (ERROR|WARNING): (.*)$", ev))
   data.frame(time = vapply(m, `[`, "", 2), type = vapply(m, `[`, "", 3),
              message = vapply(m, `[`, "", 4), stringsAsFactors = FALSE)
-}
-
-# When the package is loaded: register the three readers, the method that
-# logs errors in worker calls (worker_logging.R), and remember the code
-# version (code_version.R).
-.onLoad <- function(libname, pkgname) {
-  register_reader("nimble", read_nimble)
-  register_reader("stan", read_stan)
-  register_reader("jags", read_jags)
-  register_sendData_method()
-  remember_code_version()
 }

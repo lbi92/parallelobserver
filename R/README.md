@@ -34,7 +34,7 @@ README).
 | `run_info.R` | The files of a run's log folder: writing and reading the run's settings (`run_info.dcf`), the end markers (`done`, `error`, `interrupted`) and reading logs. |
 | `process.R` | Checks whether processes are still running (`tasklist` on Windows, `ps` on Mac / Linux). Only reads; never stops anything. |
 | `code_version.R` | Notices when an R session runs an older version of the package code than the files on disk, and warns. |
-| `parallelobserver-package.R` | No code: the text of the package's overview help page (`?parallelobserver`), and the package-wide import of `parallel::stopCluster()`. |
+| `parallelobserver-package.R` | The text of the package's overview help page (`?parallelobserver`), the package-wide import of `parallel::stopCluster()`, and `.onLoad()` (what happens when the package is loaded). |
 | `requirements.R` | The clear message when a needed sampler package is missing (`need_package()`): what is missing and the command to install it, plus advice for software R cannot install (JAGS, a C++ compiler). Used by `nimbleMCMC_parallel()` and `monitored_run()`. |
 
 ## How the pieces fit together
