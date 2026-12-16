@@ -173,7 +173,8 @@ prepare_log_dir <- function(log_dir, run_name) {
   # old: files a run of this package writes, already there
   old <- list.files(log_dir, pattern = paste0(
     "^(worker_[0-9]+\\.log|done|error|interrupted|run_info\\.dcf|monitor_state\\.rds|",
-    "status\\.txt|notify\\.rds|slots)$"),
+    "status\\.txt|notify\\.rds|slots|",
+    "monitor\\.command|monitor_problem\\.txt|monitor_timing\\.log)$"),
     full.names = TRUE)
   if (length(old)) {
     stop("The log folder already contains files from another run: ", log_dir,

@@ -51,6 +51,10 @@ stopifnot(dir.exists(d))
 writeLines("x", file.path(d, "worker_1.log"))
 msg <- tryCatch({ prepare_log_dir(d, "run1"); "" }, error = conditionMessage)
 stopifnot(grepl("already contains files from another run", msg))
+# ... also when only a file of an earlier run's monitor is left
+d2 <- prepare_log_dir(file.path(base, "run3"), "run3")
+writeLines("x", file.path(d2, "monitor_problem.txt"))
+stopifnot(grepl("already contains", err(prepare_log_dir(d2, "run3"))))
 # a folder that cannot be created (its parent is a file): a clear error
 writeLines("x", file.path(base, "a_file"))
 msg <- tryCatch({ prepare_log_dir(file.path(base, "a_file", "run2"), "run2"); "" },
