@@ -84,9 +84,12 @@
 #' instead (from every iteration after burn-in, not only the saved ones), so
 #' with `thin > 1` the values can differ slightly.
 #'
-#' **Stopping**: with Esc / the Stop button or after an error, the worker
-#' processes are stopped too. The chains are returned together at the end;
-#' a run that stops part-way returns nothing.
+#' **Stopping**: with Esc / the Stop button the worker processes are stopped
+#' too. An error in one chain shows up in the monitor at once, but it
+#' reaches your R session only when the other workers have finished their
+#' chains (parallel waits for all of them); press Esc / Stop if you do not
+#' want to wait. The chains are returned together at the end; a run that
+#' stops part-way returns nothing.
 #'
 #' Memory: every worker holds the data and the compiled model.
 #'

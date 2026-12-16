@@ -194,7 +194,10 @@ What it does for you:
   data depend on; this is checked before sampling starts. (`nimbleMCMC()`
   computes WAIC while sampling, so with `thin > 1` the values can differ
   slightly.)
-- Esc / the Stop button, or an error, also stops the worker processes.
+- Esc / the Stop button also stops the worker processes. An error in one
+  chain shows up in the monitor at once, but reaches your R session only
+  when the other workers have finished their chains (parallel waits for
+  all of them); press Esc / Stop if you do not want to wait.
 
 Your own MCMC configuration (samplers etc.):
 
