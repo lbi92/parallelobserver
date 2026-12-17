@@ -312,6 +312,7 @@ screen updates every `refresh` seconds (default 30).
 | chain | one MCMC chain (`nimbleMCMC_parallel()` shows the run's own chain numbers, e.g. "chain 3") |
 | bar | one progress bar the sampler prints: one `mcmc$run()` in nimble, one chain in Stan, burn-in or sampling in JAGS |
 | engine | which sampler's output is read: `"nimble"`, `"stan"`, `"jags"` or your own |
+| % | the worker's progress over all its bars when `bars_per_worker` is known (above: 2 bars), otherwise of its current bar |
 
 **The end of each worker line** says what the worker is doing:
 `preparing (e.g. compiling)` (nimble and Stan compile the model first,
@@ -334,7 +335,12 @@ marked as rough early on.
 | `STATUS: STOPPED BEFORE THE CHAINS FINISHED (at 40%)` | Esc / the Stop button, or `stopCluster()` while a chain was still running |
 | `STATUS: STOPPED - main R session is gone (at 40%)` | your R session closed or crashed |
 
-Warnings below it also say when a worker process is gone, a worker had an
+An error or Esc in your own code is recorded by `nimbleMCMC_parallel()`,
+`monitored_run()` and `run_with_monitor()`. With plain
+`monitored_cluster()` code, only `stopCluster()` ends the run on the
+screen.
+
+Warnings below the status line also say when a worker process is gone, a worker had an
 error, or there was no progress for `stall_minutes`. The monitor stays open
 after the end until you close it.
 
@@ -404,7 +410,7 @@ these settings (all optional unless marked):
 | `refresh` | `30` | seconds between monitor updates |
 | `stall_minutes` | `60` | warn when there is no progress for this long |
 | `bars_per_worker` | unknown | progress bars each worker will show (not in `nimbleMCMC_parallel()`, which works it out) |
-| `bars_total` | unknown | progress bars of the whole run, instead of `bars_per_worker` (same) |
+| `bars_total` | unknown | progress bars of the whole run, instead of `bars_per_worker` (not in `nimbleMCMC_parallel()`) |
 | `notify` | none | function called on events, e.g. `notify_popup()` |
 | `notify_on` | all four | events for `notify`: `"error"`, `"stopped"`, `"stalled"`, `"done"` |
 | `show_notes` | `FALSE` | also show the sampler's notes |
@@ -477,6 +483,8 @@ Written, but **not tested yet** on these systems.
   `konsole`, `xfce4-terminal`, `mate-terminal`, `kitty`, `alacritty`,
   `wezterm`, `foot`, `xterm`). Another one:
   `options(parallelobserver.terminal = c("tilix", "-e"))`.
+- **Pop-ups** (`notify_popup()`): on a Mac an alert, on Linux a desktop
+  notification (needs `notify-send`).
 - **No screen** (a server over SSH) or no terminal program: the monitor
   runs in the background and draws nothing. It still writes `status.txt`
   at every update, sends notifications, and ends with the run. Look with
