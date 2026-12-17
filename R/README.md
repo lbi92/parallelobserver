@@ -20,6 +20,7 @@ examples, which roxygen2 turns into the help pages in `man/` and into
 | `readers.R` | The reader system (`register_reader()`, `get_reader()`): a reader turns the text of one worker log into progress bars. Also the nimble reader `read_nimble()`, nimble's notes / warnings, and the `[observer]` lines this package writes. |
 | `readers_stan_jags.R` | The readers for rstan (`read_stan()`) and for rjags / jagsUI / R2jags (`read_jags()`). |
 | `monitor.R` | The monitor: where it opens (RStudio Terminal tab, own window, background), drawing the screen, the update loop, `attach_monitor()` and the notification `notify_popup()`. |
+| `notify_push.R` | The notification `notify_push()`: push messages to a phone through ntfy, sent with the `curl` program. |
 
 ### Behind the scenes
 

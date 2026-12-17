@@ -44,6 +44,8 @@ server without a screen) and returns the status as a list.
 \item \code{\link[=attach_monitor]{attach_monitor()}} reopens the monitor of a run.
 \item \code{\link[=notify_popup]{notify_popup()}} gives a pop-up when a run fails, stalls or finishes
 (argument \code{notify} of the functions above).
+\item \code{\link[=notify_push]{notify_push()}} sends such a notification as a push message to your
+phone instead (ntfy), e.g. for runs on a server.
 }
 }
 

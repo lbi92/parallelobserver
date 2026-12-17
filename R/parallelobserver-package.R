@@ -50,6 +50,8 @@
 #' * [attach_monitor()] reopens the monitor of a run.
 #' * [notify_popup()] gives a pop-up when a run fails, stalls or finishes
 #'   (argument `notify` of the functions above).
+#' * [notify_push()] sends such a notification as a push message to your
+#'   phone instead (ntfy), e.g. for runs on a server.
 #'
 #' @section Settings:
 #' `options(parallelobserver.window = "auto")` chooses where the monitor

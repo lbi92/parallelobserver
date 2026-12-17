@@ -30,6 +30,7 @@ available by loading the package from its source folder.
 | `test_unix.R` | The Mac / Linux parts that can be tested on any system: is there a screen, which terminal program, reading `ps`, the Mac script file, the background monitor. |
 | `test_nimble_parallel_parts.R` | The parts of `nimbleMCMC_parallel()` that need no workers: splitting chains, seeds, putting results together, finding what the workers need, re-defining nimbleFunctions (this last part only when nimble is installed). |
 | `test_worker_logging.R` | How a worker's errors and warnings reach its log: the wrapper around every call (result unchanged, at most 20 warnings, errors returned as a value), the method that wraps calls to monitored workers, and the command line that makes `monitored_run()` workers run their setup (paths with spaces and quotes). |
+| `test_notify_push.R` | The push messages of `notify_push()`: the checks of its arguments, the message as JSON (escaped text, priority) and curl's settings. Nothing is sent. |
 | `test_settings.R` | What is checked before a run starts: `refresh` and `stall_minutes`, `notify` and `notify_on`, `nchains`, the bar counts, the number of workers, and the log folder (new, holding files of an earlier run, cannot be created). |
 | `test_requirements.R` | The message for a missing package (with the install command), which package each sampler needs, and that `monitored_run()` stops before starting anything when it is missing. Installs nothing. |
 
