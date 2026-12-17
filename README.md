@@ -45,8 +45,6 @@ sampler that prints its progress (through a small "reader" you write).
 11. [How it works](#how-it-works)
 12. [For developers](#for-developers)
 
----
-
 ## Quick start
 
 A complete example you can copy and run (it needs nimble and a C++
@@ -70,12 +68,12 @@ samples <- nimbleMCMC_parallel(code, constants = list(N = 50),
                                setSeed = TRUE, samplesAsCodaMCMC = TRUE)
 ```
 
-`nimbleMCMC_parallel()` takes the same arguments as nimble's
-`nimbleMCMC()` and returns the same result. The logs are written to
-`monitor_logs/<date_time>/` in your working directory. If you do not use
+Your R console waits until the chains are done, as with `nimbleMCMC()`,
+and the monitor shows how they are doing. `nimbleMCMC_parallel()` takes
+the same arguments as nimble's `nimbleMCMC()` and returns the same result.
+When the run starts, R prints where the logs are: a folder like
+`monitor_logs/20261207_114100` in your working directory. If you do not use
 `nimbleMCMC()`, see [Choose your setup](#choose-your-setup).
-
----
 
 ## Install
 
@@ -105,7 +103,7 @@ their own. Install the one you use:
 
 | you use | R packages | other software (install separately) |
 |---|---|---|
-| nimble | `install.packages("nimble")` (and `coda` for `samplesAsCodaMCMC = TRUE`) | a C++ compiler |
+| nimble | `install.packages("nimble")` | a C++ compiler |
 | rstan | `install.packages("rstan")` | a C++ compiler |
 | jagsUI | `install.packages(c("rjags", "jagsUI"))` | [JAGS](https://mcmc-jags.sourceforge.io) version 4 |
 | R2jags | `install.packages(c("rjags", "R2jags"))` | JAGS version 4 |
@@ -123,8 +121,6 @@ If the sampler's R package (nimble, rstan or rjags) is missing,
 and say how to install it. JAGS itself and the C++ compiler are not checked
 in advance. Nothing is installed automatically.
 
----
-
 ## Choose your setup
 
 Pick the row that matches how you run your chains today:
@@ -138,10 +134,11 @@ Pick the row that matches how you run your chains today:
 
 ### A. nimble in one call: `nimbleMCMC_parallel()`
 
-Use it like `nimbleMCMC()` (see the [Quick start](#quick-start)). On top
-of nimble's arguments it has `ncores` (number of worker processes; default
-one per chain, at most the number of cores minus one; more chains than
-workers are dealt out in turn) and the monitor's [settings](#settings).
+Use it like `nimbleMCMC()` (see the [Quick start](#quick-start)). It has
+nimble's arguments plus the monitor's [settings](#settings) and `ncores`,
+the number of worker processes. By default there is one worker per chain,
+but at most one fewer than your computer's cores. If there are more chains
+than workers, the chains are shared out in turn.
 
 What it does for you:
 
@@ -281,8 +278,6 @@ Good to know:
   your own session (`cores = 1`, `parallel = FALSE`) are not.
 - Not covered: cmdstanr (it runs CmdStan programs, not R workers).
 
----
-
 ## What the monitor shows
 
 A run with 3 workers and 2 bars per worker, in which worker 3 stopped with
@@ -318,6 +313,11 @@ screen updates every `refresh` seconds (default 30).
 | bar | one progress bar the sampler prints: one `mcmc$run()` in nimble, one chain in Stan, burn-in or sampling in JAGS |
 | engine | which sampler's output is read: `"nimble"`, `"stan"`, `"jags"` or your own |
 
+**The end of each worker line** says what the worker is doing:
+`preparing (e.g. compiling)` (nimble and Stan compile the model first,
+which can take minutes), `sampling`, `bar finished`, `finished`, or a
+problem: `ERROR (see below)`, `PROCESS GONE`, `... - no progress 61 min`.
+
 **Time left** says "estimating..." until every unfinished worker has shown
 enough progress (worker 3 above never will, because it stopped), and is
 marked as rough early on.
@@ -327,10 +327,12 @@ marked as rough early on.
 | status line | what happened |
 |---|---|
 | `STATUS: running` | the run is going on |
+| `STATUS: all chains finished, waiting for the main R session` | the workers are done; your R session is still putting the results together |
 | `STATUS: DONE (total time ...)` | all chains finished |
+| `STATUS: DONE - with errors in worker logs (total time ...)` | finished, but a worker printed an error on the way (see the messages) |
 | `STATUS: ENDED WITH AN ERROR` | your code stopped with an error |
-| `STATUS: STOPPED BEFORE THE CHAINS FINISHED` | Esc / the Stop button, or `stopCluster()` while a chain was still running |
-| `STATUS: STOPPED - main R session is gone` | your R session closed or crashed |
+| `STATUS: STOPPED BEFORE THE CHAINS FINISHED (at 40%)` | Esc / the Stop button, or `stopCluster()` while a chain was still running |
+| `STATUS: STOPPED - main R session is gone (at 40%)` | your R session closed or crashed |
 
 Warnings below it also say when a worker process is gone, a worker had an
 error, or there was no progress for `stall_minutes`. The monitor stays open
@@ -347,11 +349,11 @@ them.
 A worker then shows "chain k - sampling (no progress bar)", and 100% once
 it is done.
 
----
-
 ## Looking at a run later
 
-From any R session, also on a server without a screen:
+From any R session, also on a server without a screen. Use your run's log
+folder (R prints it when the run starts); here it is `monitor_logs/set1`,
+a run started with `run_name = "set1"`:
 
 ```r
 run_status("monitor_logs/set1")          # prints the same screen as the monitor
@@ -366,8 +368,6 @@ attach_monitor("monitor_logs/set1", new_window = FALSE)   # run it in this R ses
 
 With `open_window = FALSE` no monitor is started at all; you can still look
 with `run_status()` whenever you like.
-
----
 
 ## Notifications
 
@@ -390,8 +390,6 @@ to_file <- function(event) {
 }
 cl <- monitored_cluster(3, notify = to_file)
 ```
-
----
 
 ## Settings
 
@@ -427,8 +425,6 @@ options(parallelobserver.window = "rstudio")    # RStudio Terminal tab
 
 The RStudio tab closes with RStudio (the logs stay; `attach_monitor()`
 shows them again). A separate window survives the R session.
-
----
 
 ## Troubleshooting and FAQ
 
@@ -468,8 +464,6 @@ monitor runs the notification function saved there (`notify.rds`), and
 these files could make the monitor run their code. For the same reason,
 only use `attach_monitor()` and `run_status()` on log folders you trust.
 
----
-
 ## Mac, Linux and servers
 
 Written, but **not tested yet** on these systems.
@@ -490,11 +484,10 @@ Written, but **not tested yet** on these systems.
   in a shell with `watch -n 30 cat <log_dir>/status.txt`. If it fails, the
   reason is in `monitor_problem.txt`.
 
-Worth checking on these machines: the window opens and survives the R
-session, the bars look right, Enter closes it, the watchdog notices a
-killed R session, and the background mode on a server.
-
----
+If you use a Mac or Linux, please tell us in an
+[issue](https://github.com/lbi92/parallelobserver/issues) whether the
+window opens and stays open after R closes, the bars look right, Enter
+closes it, and the watchdog notices a killed R session.
 
 ## Another sampler: your own reader
 
@@ -520,8 +513,6 @@ cl <- monitored_cluster(3, engine = "mine")
 `phase` is one of `"starting"`, `"preparing"`, `"sampling"`, `"between"`;
 `bars` has one row per progress bar seen so far. The built-in readers
 `read_nimble()`, `read_stan()` and `read_jags()` are examples.
-
----
 
 ## How it works
 
@@ -564,46 +555,21 @@ editor.
 | `monitor_problem.txt` | background monitor | why it stopped, if it failed |
 | `monitor_timing.log` | monitor (only with `options(parallelobserver.debug = TRUE)`) | how long each update took |
 
----
-
 ## For developers
 
-```
-parallelobserver/
-|-- DESCRIPTION, NAMESPACE   package name, dependencies; exported functions (made by roxygen2)
-|-- LICENSE, LICENSE.md      MIT license (short form for R, full text for GitHub)
-|-- R/                       the package code, one topic per file
-|-- man/                     help pages (made by roxygen2) and the logo
-|-- inst/scripts/            monitor_main.R, the program the monitor runs
-|-- tests/                   unit tests and the sample logs they use
-`-- dev/                     developer scripts: tests with real samplers, manual checks
-```
+Load the package from its folder while you change the code
+(`pkgload::load_all("path/to/parallelobserver")`), and run
+`Rscript dev/run_unit_tests.R` before a commit. Every folder has its own
+README:
 
-Each folder has its own README; start with [`R/README.md`](R/README.md),
-which says which file does what and how the pieces fit together. Every R
-file starts with a header, and every function has a comment saying what it
-does.
-
-While changing the code, load the package from its folder with
-`pkgload::load_all("path/to/parallelobserver")`. Before a commit:
-
-```sh
-Rscript dev/run_unit_tests.R      # unit tests, a few seconds (see tests/README.md)
-```
-
-- **More tests** with real worker processes and samplers:
-  [`dev/README.md`](dev/README.md).
-- **Help pages:** after changing `#'` lines, run `roxygen2::roxygenise()`
-  and commit `man/` and `NAMESPACE` too (see [`man/README.md`](man/README.md)).
-- **Build and check:** `R CMD build .` then
-  `R CMD check --no-manual parallelobserver_*.tar.gz`. `tests/` and `dev/`
-  are not in the built package, so `R CMD check` does not run the unit
-  tests.
-
-Test runs write their logs to `monitor_logs/` and `dev/scenarios/out/`;
-both are ignored by git.
-
----
+- [`R/README.md`](R/README.md): which file does what, and how the pieces
+  fit together (start here);
+- [`tests/README.md`](tests/README.md): the unit tests;
+- [`dev/README.md`](dev/README.md): tests with real samplers, manual checks,
+  building and checking the package;
+- [`man/README.md`](man/README.md): the help pages (made by roxygen2) and
+  the logo;
+- [`inst/README.md`](inst/README.md): the program the monitor runs.
 
 ## License and contributing
 
