@@ -92,5 +92,10 @@ library(parallel)
 cl <- monitored_cluster(3, run_name = "set1")   # opens the monitor
 res <- parLapply(cl, 1:3, run_chain)            # your code, unchanged
 stopCluster(cl)                                 # the monitor shows "done"
+
+# more chains than workers: each free worker takes the next chain
+cl <- monitored_cluster(3, bars_total = 6)
+res <- parLapplyLB(cl, 1:6, run_chain, chunk.size = 1)
+stopCluster(cl)
 }
 }

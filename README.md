@@ -138,14 +138,18 @@ Pick the row that matches how you run your chains today:
 Use it like `nimbleMCMC()` (see the [Quick start](#quick-start)). It has
 nimble's arguments plus the monitor's [settings](#settings) and `ncores`,
 the number of worker processes. By default there is one worker per chain,
-but at most one fewer than your computer's cores. If there are more chains
-than workers, the chains are shared out in turn.
+but at most one fewer than your computer's cores.
+
+**More chains than workers** (e.g. 8 chains, `ncores = 4`): the chains are
+handed out one at a time. A worker that has finished a chain takes the
+next one that has not started yet, so no worker sits idle while chains are
+still waiting, even when some chains sample much faster than others.
 
 What it does for you:
 
 - **Runs nimble's own steps** (`nimbleModel()`, `configureMCMC()`,
-  `buildMCMC()`, `compileNimble()`, `runMCMC()`) in each worker for its
-  share of the chains. Each worker compiles once.
+  `buildMCMC()`, `compileNimble()`, `runMCMC()`) in each worker. Each
+  worker compiles once, on its first chain.
 - **Same chains as `nimbleMCMC()`**: with `setSeed` and initial values for
   all stochastic nodes (or an `inits` function), every chain is identical.
 - **Sends your own things to the workers**: your nimbleFunctions used in
@@ -216,6 +220,12 @@ stopped at the end:
 cl  <- monitored_cluster(3)
 res <- run_with_monitor(cl, parLapply(cl, 1:3, run_chain))
 ```
+
+**More chains than workers:** use `parLapplyLB(cl, 1:6, run_chain,
+chunk.size = 1)` instead of `parLapply()`. It gives each free worker the
+next chain, so no worker sits idle while chains are still waiting
+(`parLapply()` splits the chains up in advance). The monitor works the
+same with both.
 
 **Overall progress and time left** need the number of progress bars. If
 each chain runs in several pieces (e.g. `mcmc$run()` called 3 times), say
@@ -385,6 +395,20 @@ Off by default. A pop-up when the run fails, stops, stalls or finishes:
 cl <- monitored_cluster(3, notify = notify_popup())
 ```
 
+**Push messages to your phone**, e.g. for runs on a server or while you
+are away: install the [ntfy](https://ntfy.sh) app, subscribe to a topic
+name of your choice, and pass the same name:
+
+```r
+cl <- monitored_cluster(3, notify = notify_push("my-runs-x7f3k9q2"))
+```
+
+On the public server ntfy.sh anyone who knows the topic name can read the
+messages (they contain the run name and error texts), so choose a name
+that is hard to guess, or use your own ntfy server
+(`notify_push(topic, server = ..., token = ...)`). The messages are sent
+with the `curl` program, which Windows 10 and later, Mac and Linux have.
+
 Choose the events with `notify_on` (default: all of `"error"`,
 `"stopped"`, `"stalled"`, `"done"`). Any function can be used. It gets one
 `event` (a list with `type`, `message`, `run_name`, `time` and `log_dir`)
@@ -493,6 +517,17 @@ Written, but **not tested yet** on these systems.
   `run_status(log_dir)`, `attach_monitor(log_dir, new_window = FALSE)`, or
   in a shell with `watch -n 30 cat <log_dir>/status.txt`. If it fails, the
   reason is in `monitor_problem.txt`.
+- **Batch jobs** (e.g. SLURM `sbatch` with `Rscript`): the same as "no
+  screen"; the monitor ends with the job. Use `notify_push()` to hear about
+  errors, stalls and the end. Set `ncores` to the cores the job asked for
+  (e.g. `ncores = as.integer(Sys.getenv("SLURM_CPUS_PER_TASK"))`): the
+  default counts all cores of the machine, not only the job's. If the
+  scheduler ends the job (time or memory limit), the monitor ends with it
+  and cannot send anything; the scheduler's own e-mail
+  (`#SBATCH --mail-type=FAIL`) covers that.
+- **Workers on several machines** (`makeCluster()` with host names, MPI)
+  are not supported yet: the watchdog only sees processes on its own
+  machine, and the logs must be on a shared disk.
 
 If you use a Mac or Linux, please tell us in an
 [issue](https://github.com/lbi92/parallelobserver/issues) whether the
