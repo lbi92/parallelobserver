@@ -411,8 +411,8 @@ these settings (all optional unless marked):
 | `engine` | `"nimble"`; **required** in `monitored_run()` | which sampler's output to read (not in `nimbleMCMC_parallel()`) |
 | `refresh` | `30` | seconds between monitor updates |
 | `stall_minutes` | `60` | warn when there is no progress for this long |
-| `bars_per_worker` | unknown | progress bars each worker will show (not in `nimbleMCMC_parallel()`, which works it out) |
-| `bars_total` | unknown | progress bars of the whole run, instead of `bars_per_worker` (not in `nimbleMCMC_parallel()`) |
+| `bars_per_worker` | unknown | progress bars each worker will show (not in `nimbleMCMC_parallel()`, which sets `bars_total` itself) |
+| `bars_total` | unknown | progress bars of the whole run, instead of `bars_per_worker` (not in `nimbleMCMC_parallel()`, which sets it itself) |
 | `notify` | none | function called on events, e.g. `notify_popup()` |
 | `notify_on` | all four | events for `notify`: `"error"`, `"stopped"`, `"stalled"`, `"done"` |
 | `show_notes` | `FALSE` | also show the sampler's notes |
@@ -521,7 +521,8 @@ cl <- monitored_cluster(3, engine = "mine")
 ```
 
 `phase` is one of `"starting"`, `"preparing"`, `"sampling"`, `"between"`;
-`bars` has one row per progress bar seen so far. Register the reader before
+`bars` has one row per progress bar seen so far. The same replaces a
+built-in reader, e.g. `register_reader("nimble", my_reader)`. Register the reader before
 the run starts. The run saves it in its log folder, because the monitor
 runs it in its own R process; so, like a notification function, it may use
 only base R and its own argument. The built-in readers
