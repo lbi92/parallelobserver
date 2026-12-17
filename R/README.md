@@ -45,7 +45,8 @@ monitored_cluster() / monitored_run()  print to worker_<k>.log
   (monitored_cluster.R,                  (worker_logging.R,
    monitored_run.R, nimble_parallel.R)    worker_setup.R)
         |                                        |
-        | writes run_info.dcf, end markers       | logs
+        | writes run_info.dcf, notify.rds /      | logs
+        | reader.rds, end markers                |
         v  (run_info.R)                          v
                     the run's log folder
                             |

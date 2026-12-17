@@ -33,7 +33,8 @@
 #' Current status of a monitored run
 #'
 #' Can be called from any R session (also on a server without a window),
-#' e.g. `run_status("monitor_logs/set1")`.
+#' e.g. `run_status("monitor_logs/set1")`. Only use it on log folders you
+#' trust: it runs the reader saved there (`reader.rds`), if there is one.
 #'
 #' @param log_dir The run's log folder.
 #' @param state Monitor memory; default: what the monitor window saved.

@@ -44,6 +44,7 @@ sampler that prints its progress (through a small "reader" you write).
 10. [Another sampler: your own reader](#another-sampler-your-own-reader)
 11. [How it works](#how-it-works)
 12. [For developers](#for-developers)
+13. [License and contributing](#license-and-contributing)
 
 ## Quick start
 
@@ -372,8 +373,9 @@ attach_monitor("monitor_logs/set1")                       # reopen a monitor you
 attach_monitor("monitor_logs/set1", new_window = FALSE)   # run it in this R session (e.g. over SSH)
 ```
 
-With `open_window = FALSE` no monitor is started at all; you can still look
-with `run_status()` whenever you like.
+With `open_window = FALSE` no monitor is started at all (so no
+notifications are sent until you start one with `attach_monitor()`); you
+can still look with `run_status()` whenever you like.
 
 ## Notifications
 
