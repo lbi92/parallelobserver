@@ -21,7 +21,10 @@ the phase) and \code{messages} (data.frame(type, message), type \code{"NOTE"} or
 }
 \description{
 A reader turns the text of one worker log into progress. Use this to
-monitor a sampler this package does not know yet.
+monitor a sampler this package does not know yet. Register it before the
+run starts: the run saves it in its log folder (\code{reader.rds}), so the
+monitor's own R process can use it. Like a notification function, it
+runs there, so it must use only base R and its own argument.
 }
 \examples{
 \dontrun{

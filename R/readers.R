@@ -37,11 +37,17 @@
 # .reader_registry: the readers, one per engine name ("nimble", "stan",
 # "jags", and any added with register_reader())
 .reader_registry <- new.env(parent = emptyenv())
+# builtin_engines: the engines whose readers come with the package (the
+# monitor's process has them too; others are saved to reader.rds)
+builtin_engines <- c("nimble", "stan", "jags")
 
 #' Add or replace the reader for an engine
 #'
 #' A reader turns the text of one worker log into progress. Use this to
-#' monitor a sampler this package does not know yet.
+#' monitor a sampler this package does not know yet. Register it before the
+#' run starts: the run saves it in its log folder (`reader.rds`), so the
+#' monitor's own R process can use it. Like a notification function, it
+#' runs there, so it must use only base R and its own argument.
 #'
 #' @param engine Name used in `monitored_cluster(engine = ...)`.
 #' @param fun Function(text) returning `list(phase, bars)`: `phase` one of

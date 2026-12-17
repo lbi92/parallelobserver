@@ -17,6 +17,7 @@
 #   with invalid UTF-8
 #   workers started by a sampler package (monitored_run, bars_total)
 #   notifications: current_events(), each sent once (also after reopening)
+#   a reader added with register_reader() reaches the monitor (reader.rds)
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
 # Stops with an error at the first check that fails.
@@ -265,5 +266,30 @@ unlink(file.path(d, "monitor_state.rds"))   # forget what was sent
 saveRDS(function(event) stop("no mail server"), file.path(d, "notify.rds"))
 invisible(monitor_loop(d, max_cycles = 1, background = TRUE))
 stopifnot(any(grepl("notify function failed.*no mail server", readLines(file.path(d, "status.txt")))))
+
+## a reader added with register_reader() reaches the monitor's process:
+## the run saves it (reader.rds), and run_status() uses it when the
+## engine is not registered in this session (as in the monitor)
+# read_count: a reader that counts "step" lines (out of 4); info: the
+# fake run's settings for start_monitor()
+read_count <- function(text) {
+  n <- lengths(regmatches(text, gregexpr("step", text)))
+  list(phase = "sampling", bars = data.frame(label = "", marks = n, total = 4L, done = n >= 4))
+}
+register_reader("po_test_count", read_count)
+d <- file.path(tempdir(), paste0("po_test_", paste(sample(letters, 8), collapse = "")))
+dir.create(d)
+info <- new_run_info("count", "po_test_count", d, refresh = 1, stall_minutes = 60,
+                     bars_per_worker = NA, bars_total = NA, notify_on = character(0),
+                     tab = data.frame(pid = integer(0), name = character(0)))
+info$n_workers <- 1
+info$worker_pids <- ""
+info$worker_name <- ""
+start_monitor(info, notify = NULL, open_window = FALSE)
+stopifnot(file.exists(file.path(d, "reader.rds")))
+rm("po_test_count", envir = .reader_registry)       # as in the monitor's process
+put(d, 1, "step\nstep\n")
+s <- run_status(d, now = at(1), check_processes = FALSE)
+stopifnot(s$workers$marks == 2, abs(s$workers$fraction - 0.5) < 1e-9)
 
 cat("test_status.R: all passed\n")

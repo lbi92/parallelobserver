@@ -20,6 +20,7 @@
 #
 # What is inside:
 #   run_status()          the status of a run (exported)
+#   run_reader()          the run's reader (also one saved in reader.rds)
 #   isFALSE_vec(), isTRUE_vec()   TRUE/FALSE tests for vectors with NAs
 #   state_for_file()      the monitor's memory as saved (without log texts)
 #   worker_memory()       the monitor's memory of one worker
@@ -70,10 +71,10 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     state <- if (file.exists(f)) tryCatch(readRDS(f), error = function(e) NULL) else NULL
   }
   if (is.null(state)) state <- new_state()
-  # reader: turns a worker log into bars (readers.R)
+  # reader: turns a worker log into bars (readers.R; run_reader() below)
   # stall_secs: no progress for this long counts as "may be stuck"
   # B: number of bars each worker will show (NA: unknown)
-  reader <- get_reader(info$engine)
+  reader <- run_reader(log_dir, info$engine)
   stall_secs <- info$stall_minutes * 60
   B <- info$bars_per_worker
   # bars_total: number of bars of the whole run, however they are spread
@@ -402,6 +403,20 @@ empty_workers <- function() {
              bar_secs = numeric(0), bar_age = numeric(0),
              rough = logical(0), stalled = logical(0), since_mark_secs = numeric(0),
              last_log_change = as.POSIXct(character(0)), stringsAsFactors = FALSE)
+}
+
+# The reader of a run: the registered one, else the one saved with the run
+# (reader.rds: a reader added with register_reader() in the run's own
+# session, which the monitor's process does not have). log_dir: the log
+# folder; engine: the run's engine. Returns the reader function.
+run_reader <- function(log_dir, engine) {
+  if (exists(engine, envir = .reader_registry, inherits = FALSE)) return(get_reader(engine))
+  f <- file.path(log_dir, "reader.rds")
+  if (file.exists(f)) {
+    fun <- readRDS(f)
+    if (is.function(fun)) return(fun)
+  }
+  get_reader(engine)   # stops: no reader for this engine
 }
 
 # A fresh monitor memory for a run:

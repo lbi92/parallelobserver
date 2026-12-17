@@ -22,7 +22,7 @@ when unknown), otherwise the last status when the run has ended.
 E.g. after closing its window by accident. If the run's monitor is still
 open, this starts a second one; then each notification comes twice, so
 close the old one first. Only use it on log folders you trust: the
-monitor runs the notification function saved there (\code{notify.rds}) and
+monitor runs the functions saved there (\code{notify.rds}, \code{reader.rds}) and
 the package code that \code{run_info.dcf} names.
 }
 \examples{

@@ -174,7 +174,7 @@ prepare_log_dir <- function(log_dir, run_name) {
   # old: files a run of this package writes, already there
   old <- list.files(log_dir, pattern = paste0(
     "^(worker_[0-9]+\\.log|done|error|interrupted|run_info\\.dcf|monitor_state\\.rds|",
-    "status\\.txt|notify\\.rds|slots|",
+    "status\\.txt|notify\\.rds|reader\\.rds|slots|",
     "monitor\\.command|monitor_problem\\.txt|monitor_timing\\.log)$"),
     full.names = TRUE)
   if (length(old)) {
@@ -218,7 +218,7 @@ new_run_info <- function(run_name, engine, log_dir, refresh, stall_minutes, bars
   )
 }
 
-# Write run_info.dcf (and notify.rds) and open the monitor.
+# Write run_info.dcf (and notify.rds, reader.rds) and open the monitor.
 # info: from new_run_info(); notify: the notification function or NULL;
 # open_window: FALSE = start no monitor. Returns info (invisibly).
 start_monitor <- function(info, notify, open_window) {
@@ -229,6 +229,13 @@ start_monitor <- function(info, notify, open_window) {
     # it reads (notify.rds); check_notify() made sure it is a function
     tryCatch(saveRDS(notify, file.path(log_dir, "notify.rds")),
              error = function(e) warning("parallelobserver: could not save notify: ",
+                                         conditionMessage(e), call. = FALSE))
+  }
+  if (!info$engine %in% builtin_engines) {
+    # a reader added with register_reader() exists only in this session:
+    # saved to a file (reader.rds) so the monitor's process can use it
+    tryCatch(saveRDS(get_reader(info$engine), file.path(log_dir, "reader.rds")),
+             error = function(e) warning("parallelobserver: could not save the reader: ",
                                          conditionMessage(e), call. = FALSE))
   }
   if (isTRUE(open_window)) {

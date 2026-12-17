@@ -459,7 +459,7 @@ changed the package code while R had it loaded. Load it again
 
 **Is the log folder safe?** Keep it in a place only you can write to (the
 default, `monitor_logs/` in your working directory, usually is). The
-monitor runs the notification function saved there (`notify.rds`), and
+monitor runs the functions saved there (`notify.rds`, `reader.rds`), and
 `run_info.dcf` says which package code it uses, so someone who could change
 these files could make the monitor run their code. For the same reason,
 only use `attach_monitor()` and `run_status()` on log folders you trust.
@@ -511,7 +511,10 @@ cl <- monitored_cluster(3, engine = "mine")
 ```
 
 `phase` is one of `"starting"`, `"preparing"`, `"sampling"`, `"between"`;
-`bars` has one row per progress bar seen so far. The built-in readers
+`bars` has one row per progress bar seen so far. Register the reader before
+the run starts. The run saves it in its log folder, because the monitor
+runs it in its own R process; so, like a notification function, it may use
+only base R and its own argument. The built-in readers
 `read_nimble()`, `read_stan()` and `read_jags()` are examples.
 
 ## How it works
@@ -550,6 +553,7 @@ editor.
 | `status.txt` | monitor | the latest screen as text, with all messages |
 | `monitor_state.rds` | monitor | its memory (for the time left) |
 | `notify.rds` | your R session | the notification function, if any |
+| `reader.rds` | your R session | your own reader (`register_reader()`), if any |
 | `slots/` | `monitored_run()` | the worker numbers new workers have taken |
 | `monitor.command` | your R session (Mac) | the script the Terminal app runs |
 | `monitor_problem.txt` | background monitor | why it stopped, if it failed |
