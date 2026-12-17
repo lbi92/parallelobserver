@@ -408,6 +408,7 @@ messages (they contain the run name and error texts), so choose a name
 that is hard to guess, or use your own ntfy server
 (`notify_push(topic, server = ..., token = ...)`). The messages are sent
 with the `curl` program, which Windows 10 and later, Mac and Linux have.
+The token is saved in the log folder, so do not share that folder.
 
 Choose the events with `notify_on` (default: all of `"error"`,
 `"stopped"`, `"stalled"`, `"done"`). Any function can be used. It gets one
@@ -520,11 +521,13 @@ Written, but **not tested yet** on these systems.
 - **Batch jobs** (e.g. SLURM `sbatch` with `Rscript`): the same as "no
   screen"; the monitor ends with the job. Use `notify_push()` to hear about
   errors, stalls and the end. Set `ncores` to the cores the job asked for
-  (e.g. `ncores = as.integer(Sys.getenv("SLURM_CPUS_PER_TASK"))`): the
-  default counts all cores of the machine, not only the job's. If the
-  scheduler ends the job (time or memory limit), the monitor ends with it
-  and cannot send anything; the scheduler's own e-mail
-  (`#SBATCH --mail-type=FAIL`) covers that.
+  (e.g. `ncores = as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "4"))`): the
+  default counts all cores of the machine, not only the job's. At the end,
+  R waits up to about a minute (two `refresh` intervals) so the monitor
+  can send its last message before the job ends. If the scheduler ends the
+  job (time or memory limit), the monitor ends with it and cannot send
+  anything; the scheduler's own e-mail (`#SBATCH --mail-type=FAIL`) covers
+  that.
 - **Workers on several machines** (`makeCluster()` with host names, MPI)
   are not supported yet: the watchdog only sees processes on its own
   machine, and the logs must be on a shared disk.

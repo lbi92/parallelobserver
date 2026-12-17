@@ -180,7 +180,7 @@ prepare_log_dir <- function(log_dir, run_name) {
   old <- list.files(log_dir, pattern = paste0(
     "^(worker_[0-9]+\\.log|done|error|interrupted|run_info\\.dcf|monitor_state\\.rds|",
     "status\\.txt|notify\\.rds|reader\\.rds|slots|",
-    "monitor\\.command|monitor_problem\\.txt|monitor_timing\\.log)$"),
+    "monitor\\.command|monitor_problem\\.txt|monitor_timing\\.log|monitor_running|monitor_ended)$"),
     full.names = TRUE)
   if (length(old)) {
     stop("The log folder already contains files from another run: ", log_dir,
@@ -232,9 +232,13 @@ start_monitor <- function(info, notify, open_window) {
   if (!is.null(notify)) {
     # the monitor runs in its own process: the function is saved to a file
     # it reads (notify.rds); check_notify() made sure it is a function
-    tryCatch(saveRDS(notify, file.path(log_dir, "notify.rds")),
-             error = function(e) warning("parallelobserver: could not save notify: ",
-                                         conditionMessage(e), call. = FALSE))
+    # (it may hold a token, e.g. notify_push(): readable only by the user;
+    # Sys.chmod() does nothing on Windows)
+    tryCatch({
+      saveRDS(notify, file.path(log_dir, "notify.rds"))
+      Sys.chmod(file.path(log_dir, "notify.rds"), "0600")
+    }, error = function(e) warning("parallelobserver: could not save notify: ",
+                                   conditionMessage(e), call. = FALSE))
   }
   # reader: the run's reader
   reader <- get_reader(info$engine)

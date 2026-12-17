@@ -479,6 +479,9 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
   cycle <- 0
   failures <- 0
   finished <- FALSE
+  # monitor_running / monitor_ended: tell a script that ends with the run
+  # to wait for this monitor's last notification (wait_for_monitor())
+  write_quietly(function(f) writeLines(format(Sys.time()), f), file.path(log_dir, "monitor_running"))
   repeat {
     cycle <- cycle + 1
     cycle_start <- Sys.time()
@@ -543,6 +546,9 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
                   file.path(log_dir, "status.txt"))
     write_quietly(function(f) saveRDS(state_for_file(state), f), state_file)
     tick("files written")
+    if (finished) {
+      write_quietly(function(f) writeLines(format(Sys.time()), f), file.path(log_dir, "monitor_ended"))
+    }
     if (finished || cycle >= max_cycles) break
     # keep the rhythm: an update every `refresh` seconds, counted from the
     # start of this one (reading and drawing can take a few seconds when the

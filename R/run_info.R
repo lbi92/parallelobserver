@@ -11,6 +11,8 @@
 #   done / error /    marker files written by the main session at the end
 #   interrupted       (interrupted = stopped before the chains finished)
 #   notify.rds        optional notification function (see notify_popup())
+#   monitor_running,  written by the monitor when it starts and when it has
+#   monitor_ended     handled the end of the run (see wait_for_monitor())
 #   reader.rds        the reader, if added or replaced with register_reader()
 #   monitor_state.rds the monitor's own memory (progress history)
 #   status.txt        the monitor's latest screen as plain text (with all
@@ -30,6 +32,7 @@
 #   run_info_file(), worker_log_file(), marker_file()   the file paths
 #   write_run_info(), read_run_info()   the run's settings
 #   write_marker(), read_marker()       the end markers
+#   wait_for_monitor()                  in a script: wait for the last notification
 #   read_text()                         read a whole log
 #   %||%                                "a, or b when a is NULL"
 # =============================================================================
@@ -86,14 +89,34 @@ read_run_info <- function(log_dir) {
 }
 
 # Small helper: write a marker file (done / error / interrupted) with a
-# time stamp and an optional message. Never fails: a problem here must not
-# stop the user's run. Returns TRUE if it was written.
+# time stamp and an optional message, then give the monitor time to send
+# its last notification (wait_for_monitor()). Never fails: a problem here
+# must not stop the user's run. Returns TRUE if it was written.
 write_marker <- function(log_dir, what, message = "") {
-  tryCatch({
+  ok <- tryCatch({
     writeLines(c(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), message),
                marker_file(log_dir, what))
     TRUE
   }, error = function(e) FALSE, warning = function(w) FALSE)
+  if (ok) try(wait_for_monitor(log_dir), silent = TRUE)
+  ok
+}
+
+# In a script (e.g. a SLURM batch job) R ends right after the run, and with
+# it often the whole job, the background monitor included, before the
+# monitor has seen the end (it looks every `refresh` seconds). So when the
+# session is not interactive, notifications are on and a monitor is
+# running (monitor_running), wait until it says it has handled the end
+# (monitor_ended), at most two refresh intervals and 15 seconds.
+# log_dir: the run's log folder. Returns TRUE if the monitor was done.
+wait_for_monitor <- function(log_dir) {
+  if (interactive() || !file.exists(file.path(log_dir, "notify.rds")) ||
+      !file.exists(file.path(log_dir, "monitor_running"))) return(FALSE)
+  # limit: the latest time to wait for
+  limit <- Sys.time() + 2 * read_run_info(log_dir)$refresh + 15
+  message("parallelobserver: waiting for the monitor to send the last notification ...")
+  while (!file.exists(file.path(log_dir, "monitor_ended")) && Sys.time() < limit) Sys.sleep(1)
+  file.exists(file.path(log_dir, "monitor_ended"))
 }
 
 # Read a marker file. Returns list(time, message), or NULL when there is

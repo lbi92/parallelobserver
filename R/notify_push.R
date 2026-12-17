@@ -32,8 +32,9 @@
 #' server ntfy.sh, and the messages contain the run name and error texts.
 #' So choose a name that is hard to guess, or use your own ntfy server
 #' (`server`, with an access `token` if it needs one). The token is saved
-#' with the run (`notify.rds` in the log folder), so keep the log folder
-#' private (see the README).
+#' with the run (`notify.rds` in the log folder, readable only by you on
+#' Mac and Linux), so do not share the log folder. Use an `https://`
+#' server with a token: over `http://` the token is sent unencrypted.
 #'
 #' The message is sent by the monitor's own R process with the `curl`
 #' program (part of Windows 10 and later, Mac and Linux). If sending fails

@@ -31,8 +31,9 @@ Anyone who knows the topic name can read the messages on the public
 server ntfy.sh, and the messages contain the run name and error texts.
 So choose a name that is hard to guess, or use your own ntfy server
 (\code{server}, with an access \code{token} if it needs one). The token is saved
-with the run (\code{notify.rds} in the log folder), so keep the log folder
-private (see the README).
+with the run (\code{notify.rds} in the log folder, readable only by you on
+Mac and Linux), so do not share the log folder. Use an \verb{https://}
+server with a token: over \verb{http://} the token is sent unencrypted.
 
 The message is sent by the monitor's own R process with the \code{curl}
 program (part of Windows 10 and later, Mac and Linux). If sending fails
