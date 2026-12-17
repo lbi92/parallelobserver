@@ -82,7 +82,7 @@ the one they use. Install the one for your use case yourself:
 
 | you use | R packages to install | other software (install separately) |
 |---|---|---|
-| nimble (`nimbleMCMC_parallel()`, or your own nimble code) | `install.packages("nimble")` | a C++ compiler (see below) |
+| nimble (`nimbleMCMC_parallel()`, or your own nimble code) | `install.packages("nimble")` (and `coda` for `samplesAsCodaMCMC = TRUE`) | a C++ compiler (see below) |
 | rstan | `install.packages("rstan")` | a C++ compiler (see below) |
 | jagsUI | `install.packages(c("rjags", "jagsUI"))` | the JAGS program, version 4: <https://mcmc-jags.sourceforge.io> |
 | R2jags | `install.packages(c("rjags", "R2jags"))` | the JAGS program, version 4 |
@@ -95,9 +95,10 @@ matches your R), on a Mac the Xcode command line tools
 (`xcode-select --install` in the Terminal), on Linux the build tools (e.g.
 `sudo apt install build-essential`).
 
-If something is missing, `nimbleMCMC_parallel()` and `monitored_run()`
-stop before anything starts and say what to install. Nothing is installed
-automatically.
+If the sampler's R package (nimble, rstan or rjags) is missing,
+`nimbleMCMC_parallel()` and `monitored_run()` stop before anything starts
+and say how to install it. JAGS itself and the C++ compiler are not
+checked in advance. Nothing is installed automatically.
 
 If you change the package code while an R session has it loaded, load it
 again (`pkgload::load_all()`) before the next run. Otherwise the session
@@ -382,7 +383,7 @@ here worker 3 never will, because it stopped.
 - **Chain numbers**: with `nimbleMCMC_parallel()` each worker shows the
   run's own chain numbers (e.g. "chain 3").
 - **Watchdog**: the status line and warnings say when the main R session
-  is gone ("STOPPED at 29%"), a worker process is gone, a worker had an
+  is gone ("STOPPED - main R session is gone (at 29%)"), a worker process is gone, a worker had an
   error, there was no progress for `stall_minutes`, or the run was stopped
   with Esc / the Stop button ("STOPPED BEFORE THE CHAINS FINISHED"; also
   when `stopCluster()` is called while a chain is still running). At the
@@ -407,7 +408,7 @@ these settings (all optional):
 
 | setting | default | meaning |
 |---|---|---|
-| `run_name` | date and time | name shown in the monitor |
+| `run_name` | date and time (e.g. `20261207_114100`) | name shown in the monitor; each run needs its own (see below) |
 | `log_dir` | `monitor_logs/<run_name>` | folder for the logs (in the working directory) |
 | `refresh` | `30` | seconds between monitor updates |
 | `stall_minutes` | `60` | warn when no progress for this long |
@@ -418,6 +419,11 @@ these settings (all optional):
 | `show_notes` | `FALSE` | also show the sampler's notes |
 | `max_messages` | `30` | message lines on screen (`Inf`: all) |
 | `open_window` | `TRUE` | `FALSE`: start no monitor |
+
+Each run needs its own log folder: a folder that already holds the files
+of an earlier run is refused ("The log folder already contains files from
+another run"). Leave `run_name` empty (a new date and time each time),
+change it per run, or delete the old folder first.
 
 `monitored_cluster()` also has `engine` (`"nimble"`, `"stan"`, `"jags"` or
 your own) and passes everything else (e.g. `outfile`) on to
