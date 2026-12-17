@@ -13,10 +13,10 @@ Rscript dev/run_unit_tests.R
 Each file prints `<file>: all passed`; the first check that fails stops
 with an error. The tests use `stopifnot()` (no test framework needed).
 
-`tests/` is left out of the built package (`.Rbuildignore`), so
-`R CMD check` does not run these tests: most of them test internal
-functions, which `dev/run_unit_tests.R` makes available by loading the
-package from its source folder. Run them yourself before a commit.
+Run them yourself before a commit: `R CMD check` does not run them,
+because `tests/` is left out of the built package (`.Rbuildignore`). Most
+of them test internal functions, which `dev/run_unit_tests.R` makes
+available by loading the package from its source folder.
 
 ## Files
 
@@ -26,7 +26,7 @@ package from its source folder. Run them yourself before a commit.
 | `test_readers_stan_jags.R` | The rstan and JAGS readers on real logs, cut at many points of a run (before, during and between chains, JAGS adaptation). |
 | `test_status.R` | `run_status()`: progress and time left, stalled workers, errors, the end markers and which one wins, several bars per worker, 40 workers, workers started by rstan / jagsUI (`monitored_run()`), logs that cannot be read for a moment or hold odd bytes, and that each notification is sent once (and a failing notify function is shown). |
 | `test_messages.R` | The workers' messages on screen (each shown once, notes on / off, at most `max_messages`), the run's chain numbers in the labels, and short runs without a progress bar. |
-| `test_open_monitor.R` | Where the monitor opens (RStudio Terminal tab or own window, the option `parallelobserver.window`) the command line that starts it, and the quoting of text for PowerShell (`ps_quote()`, `base64_encode()`). Nothing is opened. |
+| `test_open_monitor.R` | Where the monitor opens (RStudio Terminal tab or own window, the option `parallelobserver.window`), the command line that starts it (also paths with characters such as `&`), the quoting of text for PowerShell (`ps_quote()`, `base64_encode()`) and the screen file (`write_utf16()`). Nothing is opened. |
 | `test_unix.R` | The Mac / Linux parts that can be tested on any system: is there a screen, which terminal program, reading `ps`, the Mac script file, the background monitor. |
 | `test_nimble_parallel_parts.R` | The parts of `nimbleMCMC_parallel()` that need no workers: splitting chains, seeds, putting results together, finding what the workers need, re-defining nimbleFunctions (this last part only when nimble is installed). |
 | `test_worker_logging.R` | How a worker's errors and warnings reach its log: the wrapper around every call (result unchanged, at most 20 warnings, errors returned as a value), the method that wraps calls to monitored workers, and the command line that makes `monitored_run()` workers run their setup (paths with spaces and quotes). |

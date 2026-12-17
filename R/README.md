@@ -1,12 +1,11 @@
 # R/ - the package code
 
-All the code of the package. Each file covers one topic. Every file starts
-with a header (date, author, what is inside), every function has a comment
-above it that explains what it does, its arguments and what it returns,
-and the exported functions also have roxygen documentation (`#'` lines)
-with examples. roxygen2 turns these `#'` lines into the help pages in
-`man/` and into `NAMESPACE` (`roxygen2::roxygenise()`, see the main
-README).
+All the code of the package, one topic per file. Every file starts with a
+header (date, author, what is inside), and every function has a comment
+above it saying what it does, its arguments and what it returns. The
+exported functions also have roxygen documentation (`#'` lines) with
+examples, which roxygen2 turns into the help pages in `man/` and into
+`NAMESPACE` (see `man/README.md`).
 
 ## The scripts
 
@@ -75,8 +74,5 @@ monitored_cluster() / monitored_run()  print to worker_<k>.log
 
 ## Exported functions
 
-`monitored_cluster()`, `run_with_monitor()`, `monitored_run()`,
-`nimbleMCMC_parallel()`, `attach_monitor()`, `run_status()`,
-`format_status()`, `register_reader()`, `get_reader()`, `read_nimble()`,
-`read_stan()`, `read_jags()`, `notify_popup()` (see `NAMESPACE`). All
-other functions are internal.
+The functions users call are listed in `NAMESPACE` (made by roxygen2 from
+`@export`); all other functions are internal.
