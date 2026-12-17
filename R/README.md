@@ -59,6 +59,20 @@ monitored_cluster() / monitored_run()  print to worker_<k>.log
               -> screen, status.txt, notifications
 ```
 
+## Some details
+
+- **Workers started by a sampler package** (`monitored_run()`): while the
+  wrapped call runs, parallel's default `rscript_args` is set so that every
+  new worker first runs a small setup (`worker_setup.R`); it is put back
+  afterwards. The setup takes the next free worker number (a file in
+  `slots/`), opens its log and logs errors as in `worker_logging.R`.
+- **Drawing on Windows:** the screen is drawn with one `cmd` call per
+  update, because R's own console output was very slow while the run kept
+  the computer busy.
+- **The own window on Windows** is started through Windows' process
+  service (WMI, via PowerShell), so that it survives the R session. In
+  RStudio the Terminal tab is used instead and no PowerShell is involved.
+
 ## Exported functions
 
 `monitored_cluster()`, `run_with_monitor()`, `monitored_run()`,
