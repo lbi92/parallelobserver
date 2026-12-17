@@ -54,7 +54,8 @@ process); give \code{code}, \code{constants}, \code{data} and \code{inits} inste
 workers, where they go to the monitor.}
 
 \item{ncores}{Number of worker processes. Default: one per chain, at most
-the number of logical CPU cores minus one.}
+the number of logical CPU cores minus one. With more chains than
+workers, each worker takes the next chain when it is free.}
 
 \item{configure}{Optional function(conf) or function(conf, model) run in
 every worker after \code{configureMCMC()} (e.g. to change samplers).}
@@ -95,15 +96,22 @@ progress, time left and errors in the monitor (see \code{\link[=monitored_cluste
 
 It is a wrapper: every worker runs nimble's own steps, as \code{nimbleMCMC()}
 does: \code{nimbleModel()}, \code{configureMCMC()}, \code{buildMCMC()}, \code{compileNimble()}
-and \code{runMCMC()} for its share of the chains. Each worker compiles the
-model once and runs its chains one after the other.
+and \code{runMCMC()}. Each worker compiles the model once, on its first chain.
+
+\strong{Load balancing.} The chains are handed out one at a time: a worker
+that has finished a chain takes the next one that has not started yet.
+So with more chains than workers no worker sits idle while chains are
+still waiting, even when some chains sample much faster than others.
+Which worker runs which chain therefore depends on their speed; the
+monitor shows the run's chain numbers.
 
 \strong{Same results as \code{nimbleMCMC()}.} With \code{setSeed} (\code{TRUE} or one number
 per chain) and initial values for every stochastic node (or \code{inits} as a
 function), every chain is exactly the chain \code{nimbleMCMC()} gives. Nodes
 without initial values start from wherever the worker's previous chain
 left them (in \code{nimbleMCMC()}: the previous chain), so with incomplete
-initial values the chains start from different, equally valid points.
+initial values the chains start from different, equally valid points
+(and, as the chains are handed out by speed, not always the same ones).
 
 \strong{What the workers get automatically}, looked up where the function is
 called (\code{userEnv}):

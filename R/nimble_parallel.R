@@ -11,14 +11,16 @@
 #                             the result in the form of nimbleMCMC()
 #   Helpers in the main session:
 #     choose_ncores()           how many workers
-#     split_chains()            which chains each worker runs
 #     chain_seeds()             the seed of each chain
 #     combine_chain_results()   the workers' chains back in chain order
 #     assemble_nimble_result()  the result as runMCMC() gives it
 #     stop_workers()            stop the workers after Esc or an error
 #     explain_worker_error()    a clearer error message, with a hint
 #   Run in the worker processes:
-#     nimble_worker_job()       build, configure, compile, run its chains
+#     nimble_worker_job()       run one chain (building and compiling the
+#                               model on the worker's first chain)
+#     chain_inits()             the initial values of one chain
+#     nimble_worker_compile()   build, configure and compile the model
 #     nimble_worker_waic()      WAIC from all chains
 # =============================================================================
 
@@ -37,15 +39,22 @@
 #'
 #' It is a wrapper: every worker runs nimble's own steps, as `nimbleMCMC()`
 #' does: `nimbleModel()`, `configureMCMC()`, `buildMCMC()`, `compileNimble()`
-#' and `runMCMC()` for its share of the chains. Each worker compiles the
-#' model once and runs its chains one after the other.
+#' and `runMCMC()`. Each worker compiles the model once, on its first chain.
+#'
+#' **Load balancing.** The chains are handed out one at a time: a worker
+#' that has finished a chain takes the next one that has not started yet.
+#' So with more chains than workers no worker sits idle while chains are
+#' still waiting, even when some chains sample much faster than others.
+#' Which worker runs which chain therefore depends on their speed; the
+#' monitor shows the run's chain numbers.
 #'
 #' **Same results as `nimbleMCMC()`.** With `setSeed` (`TRUE` or one number
 #' per chain) and initial values for every stochastic node (or `inits` as a
 #' function), every chain is exactly the chain `nimbleMCMC()` gives. Nodes
 #' without initial values start from wherever the worker's previous chain
 #' left them (in `nimbleMCMC()`: the previous chain), so with incomplete
-#' initial values the chains start from different, equally valid points.
+#' initial values the chains start from different, equally valid points
+#' (and, as the chains are handed out by speed, not always the same ones).
 #'
 #' **What the workers get automatically**, looked up where the function is
 #' called (`userEnv`):
@@ -105,7 +114,8 @@
 #' @param progressBar Ignored: the progress bars are always on in the
 #'   workers, where they go to the monitor.
 #' @param ncores Number of worker processes. Default: one per chain, at most
-#'   the number of logical CPU cores minus one.
+#'   the number of logical CPU cores minus one. With more chains than
+#'   workers, each worker takes the next chain when it is free.
 #' @param configure Optional function(conf) or function(conf, model) run in
 #'   every worker after `configureMCMC()` (e.g. to change samplers).
 #' @param worker_setup Optional function run in every worker before the
@@ -191,11 +201,9 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
     stop("arguments in ... (for configureMCMC) must be named", call. = FALSE)
   }
 
-  # ncores: number of workers; jobs: the chains of each worker (list, one
-  # element per worker); seeds: the seed of each chain (NULL: none);
+  # ncores: number of workers; seeds: the seed of each chain (NULL: none);
   # inits_given: the user gave initial values
   ncores <- choose_ncores(ncores, nchains)
-  jobs <- split_chains(nchains, ncores)
   seeds <- chain_seeds(setSeed, nchains)
   inits_given <- !missing(inits)
 
@@ -212,9 +220,11 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
          "worker_setup = function() source(\"file with their definitions.R\")", call. = FALSE)
   }
 
-  # shared: everything a worker needs, sent with its job (see
+  # shared: everything a worker needs, sent with each chain (see
   # nimble_worker_job()): the model's parts, the MCMC settings, the user's
-  # functions and objects, and the function that rebuilds nimbleFunctions
+  # functions and objects, and the helpers the workers run (they have no
+  # copy of this package): rebuilding nimbleFunctions, compiling, the
+  # initial values of a chain
   shared <- list(
     code = code, constants = constants, data = data, dimensions = dimensions, check = check,
     inits = if (inits_given) inits else NULL, inits_given = inits_given,
@@ -223,12 +233,13 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
     derived_args = Filter(isTRUE, list(mean = mean, variance = variance, logProb = logProb)),
     conf_args = conf_args, configure = configure, worker_setup = worker_setup,
     values = found$values, nimble_fns = found$nimble_fns, packages = found$packages,
-    rebuild = portable_fun(rebuild_nimble_functions), check_waic = isTRUE(WAIC))
+    rebuild = portable_fun(rebuild_nimble_functions), check_waic = isTRUE(WAIC),
+    compile = portable_fun(nimble_worker_compile), chain_inits = portable_fun(chain_inits))
   # (the user's own functions are sent as they are: one defined in the global
   # environment finds the objects above in the worker's global environment)
 
-  # cl: the monitored cluster, one worker per job; one bar per chain
-  cl <- monitored_cluster(length(jobs), log_dir = log_dir, engine = "nimble", run_name = run_name,
+  # cl: the monitored cluster; one bar per chain
+  cl <- monitored_cluster(ncores, log_dir = log_dir, engine = "nimble", run_name = run_name,
                           refresh = refresh, stall_minutes = stall_minutes, bars_total = nchains,
                           notify = notify, notify_on = notify_on, show_notes = show_notes,
                           max_messages = max_messages, open_window = open_window)
@@ -236,22 +247,23 @@ nimbleMCMC_parallel <- function(code, constants = list(), data = list(), inits,
   # process ids and program name (to stop them after Esc or an error)
   log_dir <- attr(cl, "log_dir")
   run_info <- tryCatch(read_run_info(log_dir), error = function(e) list())
-  message("parallelobserver: ", nchains, " chain", if (nchains > 1) "s", " on ", length(jobs),
-          " worker", if (length(jobs) > 1) "s", " (",
-          paste(vapply(seq_along(jobs), function(w) paste0("worker ", w, ": chain",
-                       if (length(jobs[[w]]) > 1) "s", " ", paste(jobs[[w]], collapse = ", ")), ""),
-                collapse = "; "), ")")
+  message("parallelobserver: ", nchains, " chain", if (nchains > 1) "s", " on ", ncores,
+          " worker", if (ncores > 1) "s",
+          if (nchains > ncores) " (each worker takes the next chain when it is free)")
 
   # finished: the run got through; otherwise (Esc, error) the workers are
   # stopped on the way out, so they do not keep sampling
   finished <- FALSE
   on.exit(if (!finished) stop_workers(run_info$worker_pids, run_info$worker_name), add = TRUE)
-  # res: list(chains = each worker's result, waic = WAIC or NULL);
-  # out: the workers' results; all_samples: all chains' samples in one
-  # matrix (for WAIC)
+  # res: list(chains = each chain's result, waic = WAIC or NULL);
+  # out: the chains' results; all_samples: all chains' samples in one
+  # matrix (for WAIC). clusterApplyLB() hands out one chain at a time to
+  # whichever worker is free (load balancing); worker 1 always gets a chain
+  # first, so it has the compiled model for WAIC.
   res <- tryCatch(
     run_with_monitor(cl, {
-      out <- parallel::parLapply(cl, jobs, portable_fun(nimble_worker_job), shared = shared)
+      out <- parallel::clusterApplyLB(cl, seq_len(nchains), portable_fun(nimble_worker_job),
+                                      shared = shared)
       waic <- NULL
       if (WAIC) {
         all_samples <- do.call(rbind, combine_chain_results(out, nchains)$samples)
@@ -284,15 +296,6 @@ choose_ncores <- function(ncores, nchains) {
   as.integer(min(floor(ncores), nchains))
 }
 
-# Chains for each worker: 1..nchains dealt out in turn (worker 1 gets 1,
-# 1 + ncores, ...), so the workers get equal shares.
-# Returns a list with one element per worker: its chain numbers.
-split_chains <- function(nchains, ncores) {
-  # w: the worker of each chain
-  w <- ((seq_len(nchains) - 1) %% ncores) + 1
-  unname(split(seq_len(nchains), w))
-}
-
 # The seed of each chain, as runMCMC() sets it: TRUE = the chain number,
 # numbers = one per chain, FALSE = none (NULL).
 chain_seeds <- function(setSeed, nchains) {
@@ -301,9 +304,9 @@ chain_seeds <- function(setSeed, nchains) {
   NULL
 }
 
-# Put the workers' chains back in chain order.
-# out: the workers' results (nimble_worker_job()), each with its chain
-# numbers; nchains: number of chains. Returns list(samples, samples2,
+# Put the chains back in chain order.
+# out: the chains' results (nimble_worker_job()), each with its chain
+# number; nchains: number of chains. Returns list(samples, samples2,
 # derived), each a list with one element per chain (named chain1, ...)
 # or NULL when the workers returned none.
 combine_chain_results <- function(out, nchains) {
@@ -417,18 +420,57 @@ explain_worker_error <- function(msg) {
   paste0(msg, hint)
 }
 
-# --- runs ON THE WORKERS (sent by parLapply; base R and nimble only) -----------
+# --- runs ON THE WORKERS (sent by clusterApplyLB(); base R and nimble only) ---
 
-# One worker: build and compile the model once, run its chains.
-# chains: this worker's chain numbers; shared: see nimbleMCMC_parallel().
+# One chain, on whichever worker is free (clusterApplyLB()). On the
+# worker's first chain the model is built, configured and compiled; the
+# compiled MCMC is kept in the worker (.parallelobserver_nimble in its
+# global environment) for its later chains.
+# chain: the run's number of this chain; shared: see nimbleMCMC_parallel().
 # Returns list(chains, samples, samples2, derived), each of the last three a
-# list with one element per chain (or NULL).
-nimble_worker_job <- function(chains, shared) {
+# list with this chain's result (or NULL).
+nimble_worker_job <- function(chain, shared) {
   s <- shared
-  # the first line of the log: the run's chain numbers of this worker (the
-  # monitor shows them instead of runMCMC()'s own count, see status.R)
-  cat("[observer] this worker runs chain", if (length(chains) > 1) "s", " ",
-      paste(chains, collapse = ", "), "\n", sep = "")
+  # a line in the log before each chain: the run's number of the chain (the
+  # monitor shows it instead of runMCMC()'s own count, see status.R)
+  cat("[observer] this worker runs chain ", chain, "\n", sep = "")
+  # compiled: the worker's compiled model and MCMC (NULL before its first
+  # chain)
+  compiled <- get0(".parallelobserver_nimble", envir = globalenv())
+  if (is.null(compiled)) {
+    compiled <- s$compile(chain, s)
+    assign(".parallelobserver_nimble", compiled, envir = globalenv())
+  }
+
+  # run_args: the arguments of runMCMC() for this chain (its seed and
+  # initial values); r: its result
+  run_args <- list(compiled$cmcmc, niter = s$niter, nburnin = s$nburnin, nchains = 1,
+                   progressBar = TRUE, samples = TRUE, samplesAsCodaMCMC = FALSE,
+                   summary = FALSE, WAIC = FALSE)
+  if (!is.null(s$seeds)) run_args$setSeed <- s$seeds[chain]
+  if (s$inits_given) run_args$inits <- s$chain_inits(s$inits, chain)
+  r <- do.call(nimble::runMCMC, run_args, quote = TRUE)
+  # runMCMC returns only the samples when there is nothing else
+  if (!is.list(r) || !"samples" %in% names(r)) r <- list(samples = r)
+  # wrap(x): x as a list with one chain (NULL stays NULL)
+  wrap <- function(x) if (is.null(x)) NULL else list(x)
+  list(chains = chain, samples = wrap(r$samples), samples2 = wrap(r$samples2),
+       derived = wrap(r$derived))
+}
+
+# The initial values of one chain, as runMCMC() picks them: inits is a
+# function (returned as it is; runMCMC() calls it after setting the
+# chain's seed), one list for all chains, or a list with one list per chain.
+# inits: the user's inits; chain: the chain's number. Returns that.
+chain_inits <- function(inits, chain) {
+  if (!is.function(inits) && length(inits) > 0 && is.list(inits[[1]])) inits[[chain]] else inits
+}
+
+# A worker's model and MCMC, built, configured and compiled (on its first
+# chain). chain: the number of that chain (the model is built with its
+# initial values, as nimbleMCMC() builds it with the first chain's);
+# s: shared, see nimbleMCMC_parallel(). Returns list(cmodel, cmcmc).
+nimble_worker_compile <- function(chain, s) {
   # what the model needs: nimble, the user's packages, values and
   # nimbleFunctions, then the user's own setup
   suppressPackageStartupMessages(library(nimble))
@@ -440,19 +482,12 @@ nimble_worker_job <- function(chains, shared) {
   }
   if (!is.null(s$worker_setup)) s$worker_setup()
 
-  # the model, built with the initial values of this worker's first chain
-  # (as nimbleMCMC() does with the first chain's)
-  # first: that chain; model_inits: its initial values (an inits function
-  # is called after setting that chain's seed, as runMCMC() does)
-  first <- chains[1]
-  model_inits <- NULL
-  if (s$inits_given) {
-    if (is.function(s$inits)) {
-      if (!is.null(s$seeds)) set.seed(s$seeds[first])
-      model_inits <- s$inits()
-    } else if (length(s$inits) > 0 && is.list(s$inits[[1]])) {
-      model_inits <- s$inits[[first]]
-    } else model_inits <- s$inits
+  # model_inits: the chain's initial values (an inits function is called
+  # after setting the chain's seed, as runMCMC() does)
+  model_inits <- s$chain_inits(s$inits, chain)
+  if (s$inits_given && is.function(model_inits)) {
+    if (!is.null(s$seeds)) set.seed(s$seeds[chain])
+    model_inits <- model_inits()
   }
   # model_args: the arguments of nimbleModel()
   model_args <- list(code = s$code, constants = s$constants, data = s$data,
@@ -490,31 +525,11 @@ nimble_worker_job <- function(chains, shared) {
   mcmc <- nimble::buildMCMC(conf)
   cmodel <- nimble::compileNimble(model)
   cmcmc <- nimble::compileNimble(mcmc, project = model)
-  assign(".parallelobserver_cmodel", cmodel, envir = globalenv())   # for WAIC
-
-  # run_args: the arguments of runMCMC() for this worker's chains (their
-  # seeds and initial values); r: its result
-  run_args <- list(cmcmc, niter = s$niter, nburnin = s$nburnin, nchains = length(chains),
-                   progressBar = TRUE, samples = TRUE, samplesAsCodaMCMC = FALSE,
-                   summary = FALSE, WAIC = FALSE)
-  if (!is.null(s$seeds)) run_args$setSeed <- s$seeds[chains]
-  if (s$inits_given) {
-    run_args$inits <- if (!is.function(s$inits) && length(s$inits) > 0 && is.list(s$inits[[1]]))
-      s$inits[chains] else s$inits
-  }
-  r <- do.call(nimble::runMCMC, run_args, quote = TRUE)
-  # runMCMC returns only the samples when there is nothing else; one
-  # chain without the list around it
-  # one: this worker ran one chain; wrap(x): x as a list of chains
-  if (!is.list(r) || !"samples" %in% names(r)) r <- list(samples = r)
-  one <- length(chains) == 1
-  wrap <- function(x) if (is.null(x)) NULL else if (one) list(x) else unname(x)
-  list(chains = chains, samples = wrap(r$samples), samples2 = wrap(r$samples2),
-       derived = wrap(r$derived))
+  list(cmodel = cmodel, cmcmc = cmcmc)
 }
 
 # WAIC from all chains' samples, on a worker that has the compiled model.
 # all_samples: one matrix with the samples of all chains.
 nimble_worker_waic <- function(all_samples) {
-  nimble::calculateWAIC(all_samples, get(".parallelobserver_cmodel", envir = globalenv()))
+  nimble::calculateWAIC(all_samples, get(".parallelobserver_nimble", envir = globalenv())$cmodel)
 }

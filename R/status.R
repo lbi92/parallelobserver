@@ -450,35 +450,35 @@ new_worker_state <- function() {
        log_change_time = NULL, bar_durations = numeric(0), pid = NULL)
 }
 
-# The run's chain numbers of one worker, from the line nimbleMCMC_parallel()
-# writes at the start of each worker log ("[observer] this worker runs chain 2"
-# or "... runs chains 1, 3"); NULL when there is none (the user's own code)
-# text: the worker's whole log. m: the matched line part; ids: the numbers.
+# The run's chain numbers of one worker, in the order it ran them, from the
+# line nimbleMCMC_parallel() writes before each chain ("[observer] this
+# worker runs chain 2"); NULL when there is none (the user's own code).
+# text: the worker's whole log. m: the matched numbers.
 worker_chain_ids <- function(text) {
-  m <- regmatches(text, regexpr("this worker runs chains? [0-9][0-9, ]*", text))
+  m <- regmatches(text, gregexpr("this worker runs chain [0-9]+", text))[[1]]
   if (!length(m)) return(NULL)
-  ids <- suppressWarnings(as.integer(strsplit(trimws(sub(".*runs chains? ", "", m)), ",[[:space:]]*")[[1]]))
-  if (anyNA(ids)) NULL else ids
+  as.integer(sub(".* ", "", m))
 }
 
-# A reader's "chain k" (label of a bar, or in the note) counts the chains of
-# one sampler call in one worker from 1 (nimble's runMCMC(): every worker says
-# "chain 1"). With the worker's chain numbers known (chain_ids), "chain k"
-# becomes "chain <k-th of them>"; without, the reader's result is unchanged
+# nimbleMCMC_parallel() runs each chain in its own runMCMC() call, so the
+# reader calls every chain "chain 1". With the worker's chain numbers known
+# (chain_ids, in the order it ran them), the i-th bar is the i-th of them,
+# and the note (about the chain running now) the last one started; without,
+# the reader's result is unchanged.
 # parsed: the reader's result; chain_ids: from worker_chain_ids().
-# fix(x): relabels a character vector; m: the matches; k: the reader's number
+# fix(x, ids): "chain k" at the start of x becomes "chain <ids>"
 relabel_chains <- function(parsed, chain_ids) {
   if (is.null(chain_ids)) return(parsed)
-  fix <- function(x) {
-    m <- regmatches(x, regexec("^chain ([0-9]+)", x))
-    vapply(seq_along(x), function(i) {
-      if (length(m[[i]]) < 2) return(x[i])
-      k <- as.integer(m[[i]][2])
-      if (k < 1 || k > length(chain_ids)) return(x[i])
-      sub("^chain [0-9]+", paste("chain", chain_ids[k]), x[i])
-    }, "")
+  fix <- function(x, ids) {
+    ok <- grepl("^chain [0-9]+", x) & !is.na(ids)
+    x[ok] <- paste0("chain ", ids[ok], sub("^chain [0-9]+", "", x[ok]))
+    x
   }
-  if (is.data.frame(parsed$bars) && nrow(parsed$bars)) parsed$bars$label <- fix(parsed$bars$label)
-  if (is.character(parsed$note) && length(parsed$note) == 1) parsed$note <- fix(parsed$note)
+  if (is.data.frame(parsed$bars) && nrow(parsed$bars)) {
+    parsed$bars$label <- fix(parsed$bars$label, chain_ids[seq_len(nrow(parsed$bars))])
+  }
+  if (is.character(parsed$note) && length(parsed$note) == 1) {
+    parsed$note <- fix(parsed$note, chain_ids[length(chain_ids)])
+  }
   parsed
 }

@@ -91,8 +91,9 @@ bar_of <- function(n) paste0(ruler, "\n|", strrep("-", n))
 d <- fake_run(4)
 put(d, 1, paste0(head_lines(1), model_lines, "running chain 1...\n", bar_of(10)))
 put(d, 2, paste0(head_lines(2), model_lines, "running chain 1...\n", bar_of(10)))   # worker 2 runs chain 2
-put(d, 3, paste0("[observer] this worker runs chains 1, 3\n", "running chain 1...\n", bar_of(55), "|\n",
-                 "running chain 2...\n", bar_of(5)))
+# worker 3 ran chain 1, then took chain 3 (each chain its own runMCMC() call)
+put(d, 3, paste0("[observer] this worker runs chain 1\n", "running chain 1...\n", bar_of(55), "|\n",
+                 "[observer] this worker runs chain 3\n", "running chain 1...\n", bar_of(5)))
 put(d, 4, paste0("[observer] this worker runs chain 4\r\nrunning chain 1...\r\n"))   # no bar; Windows line ends
 s <- run_status(d, now = at(1), check_processes = FALSE)
 txt <- format_status(s, ascii = TRUE)
@@ -102,7 +103,10 @@ stopifnot(any(grepl("^worker 1 +chain 1 ", txt)), any(grepl("^worker 2 +chain 2 
 stopifnot(identical(relabel_chains(read_nimble(paste0("running chain 2...\n", bar_of(3))), NULL)$bars$label,
                     "chain 2"),
           is.null(worker_chain_ids("running chain 1...\n")),
-          identical(worker_chain_ids("[observer] this worker runs chains 2, 5, 8\n"), c(2L, 5L, 8L)))
+          identical(worker_chain_ids(paste0("[observer] this worker runs chain 2\n...\n",
+                                            "[observer] this worker runs chain 5\n")), c(2L, 5L)))
+# both bars of worker 3: chain 1, then chain 3
+stopifnot(identical(s$workers$label[3], "chain 3"))
 
 ## 4 workers print the same notes: shown once, "workers 1-4"; notes hidden by default
 d <- fake_run(4, bars_total = 4)
