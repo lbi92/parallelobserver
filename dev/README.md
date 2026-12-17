@@ -42,3 +42,18 @@ user would write; the only change is the package's function. The cases
 `kill_main`, `close_monitor` and `stall` are the same run as `normal`: the
 tester kills the main R process, closes the monitor or freezes a worker by
 hand while it runs, and checks what the monitor shows.
+
+## Building and checking the package
+
+From the package folder:
+
+```sh
+R CMD build .                                       # makes parallelobserver_<version>.tar.gz
+R CMD check --no-manual parallelobserver_*.tar.gz
+```
+
+`.Rbuildignore` keeps `dev/`, `tests/`, the folder READMEs and test logs
+out of the built package, so `R CMD check` does not run the unit tests;
+run `Rscript dev/run_unit_tests.R` for those. The `.tar.gz` and
+`.Rcheck/` results are ignored by git. Test runs write their logs to
+`monitor_logs/` and `dev/scenarios/out/`, also ignored by git.
