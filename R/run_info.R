@@ -11,7 +11,7 @@
 #   done / error /    marker files written by the main session at the end
 #   interrupted       (interrupted = stopped before the chains finished)
 #   notify.rds        optional notification function (see notify_popup())
-#   reader.rds        the reader, for an engine added with register_reader()
+#   reader.rds        the reader, if added or replaced with register_reader()
 #   monitor_state.rds the monitor's own memory (progress history)
 #   status.txt        the monitor's latest screen as plain text (with all
 #                     messages)

@@ -405,18 +405,18 @@ empty_workers <- function() {
              last_log_change = as.POSIXct(character(0)), stringsAsFactors = FALSE)
 }
 
-# The reader of a run: the registered one, else the one saved with the run
-# (reader.rds: a reader added with register_reader() in the run's own
-# session, which the monitor's process does not have). log_dir: the log
-# folder; engine: the run's engine. Returns the reader function.
+# The reader of a run: the one saved with the run (reader.rds: a reader
+# added or replaced with register_reader() in the run's own session, which
+# the monitor's process does not have), else the registered one.
+# log_dir: the log folder; engine: the run's engine. Returns the reader
+# function.
 run_reader <- function(log_dir, engine) {
-  if (exists(engine, envir = .reader_registry, inherits = FALSE)) return(get_reader(engine))
   f <- file.path(log_dir, "reader.rds")
   if (file.exists(f)) {
     fun <- readRDS(f)
     if (is.function(fun)) return(fun)
   }
-  get_reader(engine)   # stops: no reader for this engine
+  get_reader(engine)   # stops if there is no reader for this engine
 }
 
 # A fresh monitor memory for a run:

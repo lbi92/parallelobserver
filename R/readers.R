@@ -26,6 +26,7 @@
 #
 # What is inside:
 #   .reader_registry, register_reader(), get_reader()   the readers by engine
+#   is_builtin_reader()     is it the package's own reader for an engine?
 #   empty_bars()            a bars table without rows
 #   strip_observer_lines()  removes this package's own lines from a log
 #   read_nimble()           the nimble reader (exported)
@@ -37,9 +38,14 @@
 # .reader_registry: the readers, one per engine name ("nimble", "stan",
 # "jags", and any added with register_reader())
 .reader_registry <- new.env(parent = emptyenv())
-# builtin_engines: the engines whose readers come with the package (the
-# monitor's process has them too; others are saved to reader.rds)
-builtin_engines <- c("nimble", "stan", "jags")
+# Whether `fun` is the reader that comes with the package for `engine`
+# (the monitor's process has those; any other reader, also one that
+# replaces a built-in reader, is saved with the run as reader.rds).
+# engine: engine name; fun: a reader function. Returns TRUE / FALSE.
+is_builtin_reader <- function(engine, fun) {
+  builtin <- switch(engine, nimble = read_nimble, stan = read_stan, jags = read_jags, NULL)
+  !is.null(builtin) && identical(fun, builtin)
+}
 
 #' Add or replace the reader for an engine
 #'

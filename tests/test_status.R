@@ -291,5 +291,8 @@ rm("po_test_count", envir = .reader_registry)       # as in the monitor's proces
 put(d, 1, "step\nstep\n")
 s <- run_status(d, now = at(1), check_processes = FALSE)
 stopifnot(s$workers$marks == 2, abs(s$workers$fraction - 0.5) < 1e-9)
+# replacing a built-in reader is saved too; the package's own is not
+stopifnot(!is_builtin_reader("po_test_count", read_count), is_builtin_reader("nimble", read_nimble),
+          !is_builtin_reader("nimble", read_count))
 
 cat("test_status.R: all passed\n")

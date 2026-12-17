@@ -231,10 +231,13 @@ start_monitor <- function(info, notify, open_window) {
              error = function(e) warning("parallelobserver: could not save notify: ",
                                          conditionMessage(e), call. = FALSE))
   }
-  if (!info$engine %in% builtin_engines) {
-    # a reader added with register_reader() exists only in this session:
-    # saved to a file (reader.rds) so the monitor's process can use it
-    tryCatch(saveRDS(get_reader(info$engine), file.path(log_dir, "reader.rds")),
+  # reader: the run's reader
+  reader <- get_reader(info$engine)
+  if (!is_builtin_reader(info$engine, reader)) {
+    # a reader added (or replaced) with register_reader() exists only in
+    # this session: saved to a file (reader.rds) so the monitor's process
+    # can use it
+    tryCatch(saveRDS(reader, file.path(log_dir, "reader.rds")),
              error = function(e) warning("parallelobserver: could not save the reader: ",
                                          conditionMessage(e), call. = FALSE))
   }
