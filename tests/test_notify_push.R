@@ -41,17 +41,20 @@ ev$type <- "done"
 stopifnot(grepl("\"priority\":3", ntfy_payload(ev, "my-runs"), fixed = TRUE),
           grepl("white_check_mark", ntfy_payload(ev, "my-runs"), fixed = TRUE))
 
-## curl's settings: the address, the JSON header, the message file and the
-## token only when given
-# f: a message file (must exist for normalizePath())
+## curl's settings: the address, the JSON header, the file for the answer,
+## the message file and the token only when given
+# f: a message file (must exist for normalizePath()); a: the answer's file
 f <- tempfile(fileext = ".json"); writeLines("{}", f)
-cfg <- ntfy_config("https://ntfy.example.org", NULL, f)
+a <- tempfile(fileext = ".txt")
+cfg <- ntfy_config("https://ntfy.example.org", NULL, f, a)
 stopifnot(identical(cfg[1], "url = \"https://ntfy.example.org\""),
           any(grepl("Content-Type: application/json", cfg, fixed = TRUE)),
           !any(grepl("Authorization", cfg)),
+          any(grepl(paste0("output = \"", normalizePath(a, winslash = "/", mustWork = FALSE), "\""),
+                    cfg, fixed = TRUE)),
           identical(cfg[length(cfg)], paste0("data-binary = \"@", normalizePath(f, winslash = "/"), "\"")))
 stopifnot(any(grepl("header = \"Authorization: Bearer tk_123\"",
-                    ntfy_config("https://x.org", "tk_123", f), fixed = TRUE)))
+                    ntfy_config("https://x.org", "tk_123", f, a), fixed = TRUE)))
 
 ## self-contained: its environment holds the settings and both helpers, and
 ## its parent is the global environment (only when curl is there)

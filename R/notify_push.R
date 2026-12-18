@@ -72,13 +72,16 @@ notify_push <- function(topic, server = "https://ntfy.sh", token = NULL) {
   # f: the notification function; event: list(type, message, run_name,
   # time, log_dir) from the monitor. json, cfg: temporary files with the
   # message and with curl's settings (so neither the text nor the token
-  # goes on the command line); status: curl's exit code (0 = sent)
+  # goes on the command line); reply: the server's answer (curl must write
+  # it somewhere: without a file it failed with exit code 23 although the
+  # message was sent); status: curl's exit code (0 = sent)
   f <- function(event) {
     json <- tempfile("parallelobserver_push_", fileext = ".json")
     cfg <- tempfile("parallelobserver_push_", fileext = ".txt")
-    on.exit(unlink(c(json, cfg)), add = TRUE)
+    reply <- tempfile("parallelobserver_push_", fileext = ".txt")
+    on.exit(unlink(c(json, cfg, reply)), add = TRUE)
     writeBin(charToRaw(enc2utf8(ntfy_payload(event, topic))), json)
-    writeLines(ntfy_config(server, token, json), cfg, useBytes = TRUE)
+    writeLines(ntfy_config(server, token, json, reply), cfg, useBytes = TRUE)
     status <- system2(curl, c("--silent", "--show-error", "--fail", "--max-time", "20",
                               "--config", shQuote(cfg)), stdout = FALSE, stderr = FALSE)
     if (!identical(as.integer(status), 0L)) {
@@ -122,14 +125,17 @@ ntfy_payload <- function(event, topic) {
 }
 
 # curl's settings for sending the message (lines of a curl config file):
-# POST the JSON file to the server, with the access token if there is one.
-# server: the ntfy server; token: NULL or the token; json: the JSON file.
-# Returns a character vector. Uses only base R (see ntfy_payload()).
-ntfy_config <- function(server, token, json) {
+# POST the JSON file to the server, with the access token if there is one,
+# and save the server's answer to a file.
+# server: the ntfy server; token: NULL or the token; json: the JSON file;
+# reply: the file for the answer. Returns a character vector. Uses only
+# base R (see ntfy_payload()).
+ntfy_config <- function(server, token, json, reply) {
   # q(): a value in a curl config file ("..." with \ and " escaped)
   q <- function(x) paste0("\"", gsub("\"", "\\\"", gsub("\\", "\\\\", x, fixed = TRUE), fixed = TRUE), "\"")
   c(paste("url =", q(server)),
     paste("header =", q("Content-Type: application/json")),
     if (!is.null(token)) paste("header =", q(paste("Authorization: Bearer", token))),
+    paste("output =", q(normalizePath(reply, winslash = "/", mustWork = FALSE))),
     paste("data-binary =", q(paste0("@", normalizePath(json, winslash = "/")))))
 }
