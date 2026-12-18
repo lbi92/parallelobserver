@@ -410,8 +410,31 @@ that is hard to guess, or use your own ntfy server
 with the `curl` program, which Windows 10 and later, Mac and Linux have.
 The token is saved in the log folder, so do not share that folder.
 
-Choose the events with `notify_on` (default: all of `"error"`,
-`"stopped"`, `"stalled"`, `"done"`). Any function can be used. It gets one
+**What you get:** one message per event, never repeated (no regular
+progress updates). The title is "parallelobserver: " and the run name;
+the text says what happened, when, and on which computer.
+
+| event | when |
+|---|---|
+| `"done"` | the run has finished |
+| `"error"` | the run ended with an error, or a worker reported one |
+| `"stopped"` | a worker process is gone (killed, crashed, out of memory), or you stopped the run |
+| `"stalled"` | a worker has shown no progress for `stall_minutes` (default 60) |
+
+Choose the events with `notify_on` (default: all four), and how long
+counts as stalled with `stall_minutes`, e.g. only bad news, and a stall
+warning after 2 hours:
+
+```r
+cl <- monitored_cluster(3, notify = notify_push("my-runs-x7f3k9q2"),
+                        notify_on = c("error", "stopped", "stalled"),
+                        stall_minutes = 120)
+```
+
+The monitor looks every `refresh` seconds (default 30), so a message can
+come up to that long after the event.
+
+**Your own notification:** any function can be used. It gets one
 `event` (a list with `type`, `message`, `run_name`, `time` and `log_dir`)
 and runs in the monitor's own R process, so it must not use objects from
 your session:
