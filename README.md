@@ -410,6 +410,10 @@ that is hard to guess, or use your own ntfy server
 with the `curl` program, which Windows 10 and later, Mac and Linux have.
 The token is saved in the log folder, so do not share that folder.
 
+Several runs can use the same topic at the same time. Give each a
+`run_name` (e.g. `run_name = "model_A"`): it is in the message title, so
+you can tell the runs apart.
+
 **What you get:** one message per event, never repeated (no regular
 progress updates). The title is "parallelobserver: " and the run name;
 the text says what happened, when, and on which computer.
