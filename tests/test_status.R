@@ -9,12 +9,15 @@
 #
 # What is inside (each "##" block is one group of checks):
 #   progress and time left of 3 workers; a stalled worker
-#   errors in a log; the done / error / interrupted markers and which wins
+#   errors in a log; the done / error / interrupted markers and which wins;
+#   a marker file that is still empty
 #   unfinished_workers(); a failed worker
 #   several bars per worker ("chunks"); 40 workers
-#   pids_alive(); a log that cannot be read
+#   pids_alive(); a log that cannot be read; a log with a zero byte or
+#   with invalid UTF-8
 #   workers started by a sampler package (monitored_run, bars_total)
-#   base64_encode()
+#   notifications: current_events(), each sent once (also after reopening)
+#   a reader added with register_reader() reaches the monitor (reader.rds)
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
 # Stops with an error at the first check that fails.
@@ -33,7 +36,7 @@ fake_run <- function(n, B = NA) {
                          start_time = "2026-12-07 10:00:00", main_pid = 1, main_name = "",
                          worker_pids = "", worker_name = "", refresh = 30,
                          stall_minutes = 60, bars_per_worker = B, notify_on = "",
-                         code_dir = "", monitor_pid = ""))
+                         code_dir = ""))
   d
 }
 # put(): write text txt as the whole log of worker k in folder d
@@ -106,6 +109,11 @@ stopifnot(any(grepl("STATUS: STOPPED BEFORE THE CHAINS FINISHED \\(at 45%\\)", t
 # ... but an error still wins over it
 write_marker(d, "error", "boom")
 stopifnot(run_status(d, now = at(10), check_processes = FALSE)$state == "error")
+# a marker file that is still empty (being written) does not count yet
+d <- fake_run(1)
+file.create(marker_file(d, "error"))
+stopifnot(is.null(read_marker(d, "error")),
+          run_status(d, now = at(1), check_processes = FALSE)$state == "running")
 
 ## unfinished_workers: finished bars, spare workers, chunks
 d <- fake_run(3)
@@ -155,10 +163,38 @@ alive <- pids_alive(c(Sys.getpid(), 999999L))
 stopifnot(identical(alive, c(TRUE, FALSE)))
 
 ## a log that cannot be read right now -> last version is used, no error
+# ns: where run_status() finds read_text(); real_read_text: the real one,
+# put back afterwards (meanwhile every read fails, so the 9 marks written
+# now are not seen and the 7 from the last read are used)
 d <- fake_run(1)
 put(d, 1, paste0(ruler, "\n|", strrep("-", 7)))
 s <- run_status(d, now = at(1), check_processes = FALSE)
 stopifnot(s$workers$marks == 7)
+ns <- environment(run_status)
+real_read_text <- get("read_text", envir = ns)
+if (bindingIsLocked("read_text", ns)) unlockBinding("read_text", ns)
+put(d, 1, paste0(ruler, "\n|", strrep("-", 9)))
+assign("read_text", function(f, tries = 3) NULL, envir = ns)
+s2 <- tryCatch(run_status(d, state = s$memory, now = at(2), check_processes = FALSE),
+               finally = assign("read_text", real_read_text, envir = ns))
+stopifnot(s2$workers$marks == 7)
+
+## a log with a zero byte in it (e.g. after a crash): read without it
+d <- fake_run(1)
+con <- file(worker_log_file(d, 1), "wb")
+writeBin(c(charToRaw(ruler), as.raw(0), charToRaw(paste0("\n|", strrep("-", 4)))), con)
+close(con)
+stopifnot(run_status(d, now = at(1), check_processes = FALSE)$workers$marks == 4)
+
+## a log ending in half a character (not valid UTF-8): read, no error
+# con: the log file, written byte by byte
+d <- fake_run(1)
+con <- file(worker_log_file(d, 1), "wb")
+writeBin(c(charToRaw(paste0(ruler, "\n|", strrep("-", 9))), as.raw(c(0xe2, 0x96))), con)
+close(con)
+s <- run_status(d, now = at(1), check_processes = FALSE)
+stopifnot(s$workers$marks == 9)
+stopifnot(validEnc(read_text(worker_log_file(d, 1))))
 
 ## workers started by a sampler package (monitored_run): counted from the
 ## logs, process ids read from the first log line; bars_total = 3 chains
@@ -169,7 +205,7 @@ write_run_info(d, list(run_name = "dyn", engine = "stan", log_dir = d, n_workers
                        start_time = "2026-12-07 10:00:00", main_pid = 1, main_name = "",
                        worker_pids = "", worker_name = "", dynamic_workers = "TRUE",
                        refresh = 30, stall_minutes = 60, bars_per_worker = NA,
-                       bars_total = 3, notify_on = "", code_dir = "", monitor_pid = ""))
+                       bars_total = 3, notify_on = "", code_dir = ""))
 s <- run_status(d, now = at(0), check_processes = FALSE)
 stopifnot(nrow(s$workers) == 0, s$overall == 0, is.na(s$left_secs))
 stopifnot(any(grepl("waiting for the sampler", format_status(s, ascii = TRUE))))
@@ -206,11 +242,57 @@ stopifnot(identical(unfinished_workers(d), integer(0)))
 # not all bars done -> interrupted is detected
 put(d, 2, paste0(head_line(2, 4343), "SAMPLING FOR MODEL 'm' NOW (CHAIN 2).\n", it(2, 1), done_chain(2)))
 stopifnot(length(unfinished_workers(d)) == 2)
-## bars_per_worker and bars_total together are refused
-stopifnot(inherits(try(check_bar_counts(2, 3), silent = TRUE), "try-error"))
+## notifications: each event once, also after the monitor is reopened
+# d: a finished run with an error in its log; notify.rds writes each
+# event's type to sent.txt; ev: the events of the status now
+d <- fake_run(1)
+write_run_info(d, list(run_name = "test", engine = "nimble", log_dir = d, n_workers = 1,
+                       start_time = "2026-12-07 10:00:00", main_pid = Sys.getpid(), main_name = "",
+                       worker_pids = "", worker_name = "", refresh = 1, stall_minutes = 60,
+                       bars_per_worker = NA, notify_on = "error stopped done", code_dir = ""))
+put(d, 1, "[observer] 2026-12-07 10:00:00 worker 1 pid 1 log started\n\n[observer] 2026-12-07 10:01:00 ERROR: boom\n")
+write_marker(d, "done", "finished")
+ev <- current_events(run_status(d))
+stopifnot(setequal(vapply(ev, `[[`, "", "type"), c("done", "error")),
+          any(grepl("Worker 1: boom", vapply(ev, `[[`, "", "message"))))
+saveRDS(function(event) cat(event$type, "\n", file = file.path(event$log_dir, "sent.txt"), append = TRUE),
+        file.path(d, "notify.rds"))
+invisible(monitor_loop(d, max_cycles = 1, background = TRUE))
+invisible(monitor_loop(d, max_cycles = 1, background = TRUE))   # reopened: nothing new
+stopifnot(setequal(trimws(readLines(file.path(d, "sent.txt"))), c("done", "error")),
+          length(readLines(file.path(d, "sent.txt"))) == 2)
+# a notify function that fails: the monitor goes on and says so in status.txt
+unlink(file.path(d, "monitor_state.rds"))   # forget what was sent
+saveRDS(function(event) stop("no mail server"), file.path(d, "notify.rds"))
+invisible(monitor_loop(d, max_cycles = 1, background = TRUE))
+stopifnot(any(grepl("notify function failed.*no mail server", readLines(file.path(d, "status.txt")))))
 
-## base64 for PowerShell
-stopifnot(base64_encode(charToRaw("Man")) == "TWFu", base64_encode(charToRaw("Ma")) == "TWE=",
-          base64_encode(charToRaw("M")) == "TQ==")
+## a reader added with register_reader() reaches the monitor's process:
+## the run saves it (reader.rds), and run_status() uses it when the
+## engine is not registered in this session (as in the monitor)
+# read_count: a reader that counts "step" lines (out of 4); info: the
+# fake run's settings for start_monitor()
+read_count <- function(text) {
+  n <- lengths(regmatches(text, gregexpr("step", text)))
+  list(phase = "sampling", bars = data.frame(label = "", marks = n, total = 4L, done = n >= 4))
+}
+register_reader("po_test_count", read_count)
+d <- file.path(tempdir(), paste0("po_test_", paste(sample(letters, 8), collapse = "")))
+dir.create(d)
+info <- new_run_info("count", "po_test_count", d, refresh = 1, stall_minutes = 60,
+                     bars_per_worker = NA, bars_total = NA, notify_on = character(0),
+                     tab = data.frame(pid = integer(0), name = character(0)))
+info$n_workers <- 1
+info$worker_pids <- ""
+info$worker_name <- ""
+start_monitor(info, notify = NULL, open_window = FALSE)
+stopifnot(file.exists(file.path(d, "reader.rds")))
+rm("po_test_count", envir = .reader_registry)       # as in the monitor's process
+put(d, 1, "step\nstep\n")
+s <- run_status(d, now = at(1), check_processes = FALSE)
+stopifnot(s$workers$marks == 2, abs(s$workers$fraction - 0.5) < 1e-9)
+# replacing a built-in reader is saved too; the package's own is not
+stopifnot(!is_builtin_reader("po_test_count", read_count), is_builtin_reader("nimble", read_nimble),
+          !is_builtin_reader("nimble", read_count))
 
 cat("test_status.R: all passed\n")

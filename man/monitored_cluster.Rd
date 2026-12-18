@@ -34,9 +34,10 @@ For rstan / jagsUI that start their own workers use \code{\link[=monitored_run]{
 
 \item{run_name}{Name shown in the monitor. Default: date and time.}
 
-\item{refresh}{Seconds between monitor updates.}
+\item{refresh}{Seconds between monitor updates (at least 1).}
 
-\item{stall_minutes}{Warn when no progress has been seen for this long.}
+\item{stall_minutes}{Warn when no progress has been seen for this long
+(a number > 0; \code{Inf}: never warn).}
 
 \item{bars_per_worker}{Optional. How many progress bars each worker will
 print in total (e.g. 3 if every worker runs \code{mcmc$run()} three times in
@@ -91,5 +92,10 @@ library(parallel)
 cl <- monitored_cluster(3, run_name = "set1")   # opens the monitor
 res <- parLapply(cl, 1:3, run_chain)            # your code, unchanged
 stopCluster(cl)                                 # the monitor shows "done"
+
+# more chains than workers: each free worker takes the next chain
+cl <- monitored_cluster(3, bars_total = 6)
+res <- parLapplyLB(cl, 1:6, run_chain, chunk.size = 1)
+stopCluster(cl)
 }
 }

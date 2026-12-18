@@ -14,9 +14,9 @@
 #                              records the end of the run (exported method)
 #   Shared by monitored_cluster() and monitored_run() (monitored_run.R):
 #     warn_if_outdated(), default_run_name(), prepare_log_dir(),
-#     new_run_info(), start_monitor(), check_message_settings(),
-#     check_bar_counts(), portable_fun(), worker_open_log_portable(),
-#     unfinished_workers(), package_code_dir()
+#     new_run_info(), start_monitor(), check_timing(), check_notify(),
+#     check_message_settings(), check_bar_counts(), portable_fun(),
+#     unfinished_workers(), record_end(), package_code_dir()
 # =============================================================================
 
 #' Start a cluster whose progress is shown live in a monitor
@@ -36,8 +36,9 @@
 #'   your own cluster code; its progress bar is switched on in the workers).
 #'   For rstan / jagsUI that start their own workers use [monitored_run()].
 #' @param run_name Name shown in the monitor. Default: date and time.
-#' @param refresh Seconds between monitor updates.
-#' @param stall_minutes Warn when no progress has been seen for this long.
+#' @param refresh Seconds between monitor updates (at least 1).
+#' @param stall_minutes Warn when no progress has been seen for this long
+#'   (a number > 0; `Inf`: never warn).
 #' @param bars_per_worker Optional. How many progress bars each worker will
 #'   print in total (e.g. 3 if every worker runs `mcmc$run()` three times in
 #'   chunks). With it the monitor can show overall progress and time left;
@@ -73,6 +74,11 @@
 #' cl <- monitored_cluster(3, run_name = "set1")   # opens the monitor
 #' res <- parLapply(cl, 1:3, run_chain)            # your code, unchanged
 #' stopCluster(cl)                                 # the monitor shows "done"
+#'
+#' # more chains than workers: each free worker takes the next chain
+#' cl <- monitored_cluster(3, bars_total = 6)
+#' res <- parLapplyLB(cl, 1:6, run_chain, chunk.size = 1)
+#' stopCluster(cl)
 #' }
 #' @export
 monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = NULL,
@@ -84,29 +90,33 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
                               open_window = TRUE, ...) {
   # check the settings before anything is started
   get_reader(engine)  # fail early on an unknown engine
+  check_timing(refresh, stall_minutes)
+  check_notify(notify, notify_on)
   check_bar_counts(bars_per_worker, bars_total)
   check_message_settings(show_notes, max_messages)
   warn_if_outdated()
   if (is.null(run_name)) run_name <- default_run_name()
   log_dir <- prepare_log_dir(log_dir, run_name)
 
-  # split: TRUE = a worker's output goes to its own log AND on to where it
-  # went before (e.g. the user's own outfile of makeCluster()), so that
-  # keeps working (see worker_open_log(), worker_logging.R)
-  split <- TRUE
-
   # cl: the workers, started by parallel as usual
   cl <- parallel::makeCluster(n, ...)
   # From here on, nothing may break the user's run: problems with the
-  # monitor only give warnings.
+  # monitor only give warnings. If the setup below still fails with an
+  # error (e.g. run_info.dcf cannot be written), the workers are stopped
+  # again, so no processes are left behind. setup_ok: the setup got through
+  setup_ok <- FALSE
+  on.exit(if (!setup_ok) try(parallel::stopCluster(cl), silent = TRUE), add = TRUE)
   # pids: the workers' process ids (each worker opens its log and reports
   # its id); logs: the log file of each worker
   pids <- tryCatch({
     logs <- vapply(seq_along(cl), function(k) worker_log_file(log_dir, k), character(1))
+    # split = TRUE: a worker's printed output goes to its own log AND on to
+    # where it went before (e.g. the user's own outfile of makeCluster());
+    # see worker_open_log(), worker_logging.R
     # (argument names must not clash with clusterApply's own: x, fun)
-    unlist(parallel::clusterApply(cl, seq_along(cl), function(k, log_files, use_split, opener) {
-      opener(k, log_files[k], use_split)
-    }, log_files = logs, use_split = split, opener = worker_open_log_portable()))
+    unlist(parallel::clusterApply(cl, seq_along(cl), function(k, log_files, opener) {
+      opener(k, log_files[k], split = TRUE)
+    }, log_files = logs, opener = portable_fun(worker_open_log)))
   }, error = function(e) {
     warning("parallelobserver: could not set up worker logs: ", conditionMessage(e), call. = FALSE)
     integer(0)
@@ -119,15 +129,16 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   }
 
   # mark the cluster as monitored: errors in worker calls are logged
-  # (sendData method, worker_setup.R), and stopCluster() records the end
-  register_sendData_method()
+  # (sendData method, worker_logging.R, registered when the package is
+  # loaded), and stopCluster() records the end
   for (k in seq_along(cl)) class(cl[[k]]) <- unique(c("observer_node", class(cl[[k]])))
   class(cl) <- unique(c("observed_cluster", class(cl)))
   attr(cl, "log_dir") <- log_dir
 
-  # tab: the running processes (to know their names); info: the run's
-  # settings, written to run_info.dcf for the monitor
-  tab <- process_table(pids = c(Sys.getpid(), pids))
+  # tab: the main session and the first worker (to know their program
+  # names; on Windows each process looked up is one `tasklist` call, so not
+  # all workers); info: the run's settings, written to run_info.dcf
+  tab <- process_table(pids = c(Sys.getpid(), pids[1]))
   info <- new_run_info(run_name, engine, log_dir, refresh, stall_minutes, bars_per_worker,
                        bars_total, notify_on, tab = tab, show_notes = show_notes,
                        max_messages = max_messages)
@@ -135,6 +146,7 @@ monitored_cluster <- function(n, log_dir = NULL, engine = "nimble", run_name = N
   info$worker_pids <- pids
   info$worker_name <- if (length(pids)) process_names(pids[1], tab) else ""
   start_monitor(info, notify, open_window)
+  setup_ok <- TRUE
   message("parallelobserver: ", length(cl), " workers, logs in ", log_dir)
   cl
 }
@@ -159,11 +171,16 @@ default_run_name <- function() format(Sys.time(), "%Y%m%d_%H%M%S")
 prepare_log_dir <- function(log_dir, run_name) {
   if (is.null(log_dir)) log_dir <- file.path(getwd(), "monitor_logs", run_name)
   dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(log_dir)) {
+    stop("Could not create the log folder ", log_dir, " (no permission to write there, ",
+         "or a character the file system does not allow in run_name / log_dir).", call. = FALSE)
+  }
   log_dir <- normalizePath(log_dir, winslash = "/")
   # old: files a run of this package writes, already there
   old <- list.files(log_dir, pattern = paste0(
     "^(worker_[0-9]+\\.log|done|error|interrupted|run_info\\.dcf|monitor_state\\.rds|",
-    "status\\.txt|notify\\.rds|worker_setup\\.rds|slots)$"),
+    "status\\.txt|notify\\.rds|reader\\.rds|slots|",
+    "monitor\\.command|monitor_problem\\.txt|monitor_timing\\.log|monitor_running|monitor_ended)$"),
     full.names = TRUE)
   if (length(old)) {
     stop("The log folder already contains files from another run: ", log_dir,
@@ -200,15 +217,13 @@ new_run_info <- function(run_name, engine, log_dir, refresh, stall_minutes, bars
     code_dir = package_code_dir(),
     # version of the code this session runs (see code_version.R)
     code_fingerprint = .code_state$fingerprint %||% "",
-    # monitor_pid: the monitor's process, filled in by start_monitor()
-    monitor_pid = "",
     # development aid: options(parallelobserver.debug = TRUE) makes the
     # monitor write its cycle timings to monitor_timing.log
     debug = if (isTRUE(getOption("parallelobserver.debug"))) "TRUE" else "FALSE"
   )
 }
 
-# Write run_info.dcf (and notify.rds) and open the monitor.
+# Write run_info.dcf (and notify.rds, reader.rds) and open the monitor.
 # info: from new_run_info(); notify: the notification function or NULL;
 # open_window: FALSE = start no monitor. Returns info (invisibly).
 start_monitor <- function(info, notify, open_window) {
@@ -216,22 +231,68 @@ start_monitor <- function(info, notify, open_window) {
   write_run_info(log_dir, info)
   if (!is.null(notify)) {
     # the monitor runs in its own process: the function is saved to a file
-    # it reads (notify.rds)
-    if (!is.function(notify)) warning("parallelobserver: 'notify' must be a function; ignored.", call. = FALSE)
-    else tryCatch(saveRDS(notify, file.path(log_dir, "notify.rds")),
-                  error = function(e) warning("parallelobserver: could not save notify: ",
-                                              conditionMessage(e), call. = FALSE))
+    # it reads (notify.rds); check_notify() made sure it is a function
+    # (it may hold a token, e.g. notify_push(): readable only by the user;
+    # Sys.chmod() does nothing on Windows)
+    tryCatch({
+      saveRDS(notify, file.path(log_dir, "notify.rds"))
+      Sys.chmod(file.path(log_dir, "notify.rds"), "0600")
+    }, error = function(e) warning("parallelobserver: could not save notify: ",
+                                   conditionMessage(e), call. = FALSE))
+  }
+  # reader: the run's reader
+  reader <- get_reader(info$engine)
+  if (!is_builtin_reader(info$engine, reader)) {
+    # a reader added (or replaced) with register_reader() exists only in
+    # this session: saved to a file (reader.rds) so the monitor's process
+    # can use it
+    tryCatch(saveRDS(reader, file.path(log_dir, "reader.rds")),
+             error = function(e) warning("parallelobserver: could not save the reader: ",
+                                         conditionMessage(e), call. = FALSE))
   }
   if (isTRUE(open_window)) {
-    # mpid: the monitor's process id (NA when unknown or not opened)
-    mpid <- tryCatch(open_monitor(log_dir)$pid, error = function(e) {
+    # (run_info.dcf is not written again after this: the monitor may be
+    # reading it already)
+    tryCatch(open_monitor(log_dir), error = function(e) {
       warning("parallelobserver: could not open the monitor: ", conditionMessage(e),
-              "\nThe run is not affected. Try attach_monitor(\"", log_dir, "\").", call. = FALSE)
-      NA_integer_
+              "\nThe run is not affected. Try attach_monitor(\"", log_dir, "\"), or if ",
+              "that fails too, attach_monitor(\"", log_dir, "\", new_window = FALSE) ",
+              "in another R session.", call. = FALSE)
     })
-    if (!is.na(mpid)) { info$monitor_pid <- mpid; write_run_info(log_dir, info) }
   }
   invisible(info)
+}
+
+# Check refresh (seconds between updates, a number >= 1: a smaller one
+# would make the monitor read all logs without a pause and take a whole CPU
+# core from the run) and stall_minutes (a number > 0, Inf allowed). Stops
+# with a clear message otherwise. Returns TRUE (invisibly).
+check_timing <- function(refresh, stall_minutes) {
+  if (!is.numeric(refresh) || length(refresh) != 1 || is.na(refresh) || refresh < 1 ||
+      !is.finite(refresh)) {
+    stop("refresh must be a number of seconds >= 1", call. = FALSE)
+  }
+  if (!is.numeric(stall_minutes) || length(stall_minutes) != 1 || is.na(stall_minutes) ||
+      stall_minutes <= 0) {
+    stop("stall_minutes must be a number > 0 (Inf: never warn)", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# Check notify (NULL or a function) and notify_on (some of the event types
+# "error", "stopped", "stalled", "done"; a misspelled one would silently
+# switch notifications off). Stops with a clear message otherwise. Returns
+# TRUE (invisibly).
+check_notify <- function(notify, notify_on) {
+  if (!is.null(notify) && !is.function(notify)) {
+    stop("notify must be NULL or a function(event), e.g. notify_popup()", call. = FALSE)
+  }
+  # types: the allowed event types
+  types <- c("error", "stopped", "stalled", "done")
+  if (!is.character(notify_on) || anyNA(notify_on) || !all(notify_on %in% types)) {
+    stop("notify_on must be some of ", paste0('"', types, '"', collapse = ", "), call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 # Check show_notes (TRUE or FALSE) and max_messages (a number >= 0, Inf
@@ -246,13 +307,14 @@ check_message_settings <- function(show_notes, max_messages) {
   invisible(TRUE)
 }
 
-# Check bars_per_worker and bars_total: each NA or a number >= 1, and not
-# both given. Stops with a clear message otherwise. Returns TRUE (invisibly).
+# Check bars_per_worker and bars_total: each NA or a whole number >= 1, and
+# not both given. Stops with a clear message otherwise. Returns TRUE
+# (invisibly).
 check_bar_counts <- function(bars_per_worker, bars_total) {
-  # ok(x): one value, NA or a number >= 1
-  ok <- function(x) length(x) == 1 && (is.na(x) || (is.numeric(x) && x >= 1))
+  # ok(x): one value, NA or a whole number >= 1
+  ok <- function(x) length(x) == 1 && (is.na(x) || (is.numeric(x) && x >= 1 && x == floor(x)))
   if (!ok(bars_per_worker) || !ok(bars_total)) {
-    stop("bars_per_worker and bars_total must be NA or a number >= 1", call. = FALSE)
+    stop("bars_per_worker and bars_total must be NA or a whole number >= 1", call. = FALSE)
   }
   if (!is.na(bars_per_worker) && !is.na(bars_total)) {
     stop("Give either bars_per_worker or bars_total, not both.", call. = FALSE)
@@ -268,10 +330,6 @@ portable_fun <- function(f) {
   environment(f) <- globalenv()
   f
 }
-
-# worker_open_log with an environment the worker can use without this
-# package installed.
-worker_open_log_portable <- function() portable_fun(worker_open_log)
 
 #' Stop a monitored cluster and record the end of the run
 #'
@@ -353,10 +411,20 @@ run_with_monitor <- function(cl, expr, stop_cluster = TRUE) {
   log_dir <- attr(cl, "log_dir")
   if (is.null(log_dir)) stop("cl must come from monitored_cluster()", call. = FALSE)
   if (stop_cluster) on.exit(try(parallel::stopCluster(cl), silent = TRUE), add = TRUE)
-  # Errors: tryCatch (not withCallingHandlers), so only errors that really
-  # end `expr` count, not ones the code catches itself.
-  # Esc / Stop button: an "interrupt" condition. withCallingHandlers only
-  # notes it and lets it carry on, so stopping works exactly as before.
+  record_end(log_dir, expr)
+}
+
+# Run expr and record for the monitor how it ended badly: an error is
+# written to the "error" marker and passed on; Esc / the Stop button is
+# written to the "interrupted" marker. Used by run_with_monitor() and
+# monitored_run().
+# Errors: tryCatch (not withCallingHandlers), so only errors that really
+# end `expr` count, not ones the code catches itself.
+# Esc / Stop button: an "interrupt" condition. withCallingHandlers only
+# notes it and lets it carry on, so stopping works exactly as before.
+# log_dir: the run's log folder; expr: the code (evaluated here).
+# Returns the value of expr.
+record_end <- function(log_dir, expr) {
   tryCatch(
     withCallingHandlers(expr, interrupt = function(i) {
       write_marker(log_dir, "interrupted", "stopped by the user (Esc / Stop button)")

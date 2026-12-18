@@ -84,16 +84,22 @@ monitored_run <- function(expr, engine, log_dir = NULL, run_name = NULL,
   # need: list(pkg, note), NULL for an engine added with register_reader()
   need <- engine_package(engine)
   if (!is.null(need)) need_package(need$pkg, sprintf("monitored_run(engine = \"%s\")", engine), need$note)
+  check_timing(refresh, stall_minutes)
+  check_notify(notify, notify_on)
   check_bar_counts(bars_per_worker, bars_total)
   check_message_settings(show_notes, max_messages)
   warn_if_outdated()
   if (is.null(run_name)) run_name <- default_run_name()
   log_dir <- prepare_log_dir(log_dir, run_name)
   # slots/: where the workers claim their numbers (worker 1, 2, ... in the
-  # order they start); setup_file: the setup each new worker runs
+  # order they start); setup_file: the setup each new worker runs. It is R
+  # code the workers run, so it is kept in this session's own temporary
+  # folder (not in the log folder, which may be shared) and deleted at the
+  # end.
   dir.create(file.path(log_dir, "slots"), showWarnings = FALSE)
-  setup_file <- file.path(log_dir, "worker_setup.rds")
+  setup_file <- tempfile("parallelobserver_worker_setup_", fileext = ".rds")
   saveRDS(make_engine_worker_setup(log_dir, engine), setup_file)
+  on.exit(unlink(setup_file), add = TRUE)
 
   # info: the run's settings; the workers are not known yet (they start
   # with the sampler), so the monitor counts their logs (dynamic_workers)
@@ -112,14 +118,8 @@ monitored_run <- function(expr, engine, log_dir = NULL, run_name = NULL,
 
   # result: the value of the user's code. An error is recorded for the
   # monitor and passed on; Esc / Stop is recorded and carries on as usual
-  result <- tryCatch(
-    withCallingHandlers(expr, interrupt = function(i) {
-      write_marker(log_dir, "interrupted", "stopped by the user (Esc / Stop button)")
-    }),
-    error = function(e) {
-      write_marker(log_dir, "error", conditionMessage(e))
-      stop(e)
-    })
+  # (record_end(), monitored_cluster.R)
+  result <- record_end(log_dir, expr)
   # the code ended normally: record "done" (unless already recorded)
   if (!any(file.exists(marker_file(log_dir, c("done", "error", "interrupted"))))) {
     write_marker(log_dir, "done", "finished")

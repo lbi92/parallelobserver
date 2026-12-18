@@ -14,21 +14,28 @@ register_reader(engine, fun)
 data.frame with one row per progress bar seen (columns \code{label},
 \code{marks}, \code{total}, \code{done}). Optional: \code{note} (short text shown instead of
 the phase) and \code{messages} (data.frame(type, message), type \code{"NOTE"} or
-\code{"WARNING"}). See the top of readers.R.}
+\code{"WARNING"}). See \code{\link[=read_nimble]{read_nimble()}} for a reader of this package.}
 }
 \value{
 \code{fun}, invisibly.
 }
 \description{
 A reader turns the text of one worker log into progress. Use this to
-monitor a sampler this package does not know yet.
+monitor a sampler this package does not know yet. Register it before the
+run starts: the run saves it in its log folder (\code{reader.rds}), so the
+monitor's own R process can use it. Like a notification function, it
+runs there, so it must use only base R and its own argument.
 }
 \examples{
 \dontrun{
 # a sampler that prints "iteration 120 of 1000"
 read_mine <- function(text) {
   m <- regmatches(text, gregexpr("iteration [0-9]+ of [0-9]+", text))[[1]]
-  if (!length(m)) return(list(phase = "preparing", bars = empty_bars()))
+  if (!length(m)) {
+    return(list(phase = "preparing",
+                bars = data.frame(label = character(0), marks = integer(0),
+                                  total = integer(0), done = logical(0))))
+  }
   n <- as.integer(strsplit(sub("iteration ", "", m[length(m)]), " of ")[[1]])
   list(phase = if (n[1] < n[2]) "sampling" else "between",
        bars = data.frame(label = "", marks = n[1], total = n[2], done = n[1] >= n[2]))

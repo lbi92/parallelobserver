@@ -5,14 +5,16 @@
 # Author:  Lukas Bierhoff
 #
 # The overview page that ?parallelobserver and help(package =
-# "parallelobserver") show, and the package-wide import of
+# "parallelobserver") show, the package-wide import of
 # parallel::stopCluster() (needed for the stopCluster() method of monitored
-# clusters, see monitored_cluster.R). roxygen2 turns the #' lines below into
+# clusters, see monitored_cluster.R), and what happens when the package is
+# loaded. roxygen2 turns the #' lines below into
 # man/parallelobserver-package.Rd and the importFrom() line of NAMESPACE.
 #
 # What is inside:
 #   "_PACKAGE"   roxygen2's placeholder for the package's overview page
 #                (no code; it only marks where the page's text belongs)
+#   .onLoad()    what happens when the package is loaded
 # =============================================================================
 
 #' parallelobserver: live progress and a watchdog for parallel MCMC chains
@@ -48,6 +50,8 @@
 #' * [attach_monitor()] reopens the monitor of a run.
 #' * [notify_popup()] gives a pop-up when a run fails, stalls or finishes
 #'   (argument `notify` of the functions above).
+#' * [notify_push()] sends such a notification as a push message to your
+#'   phone instead (ntfy), e.g. for runs on a server.
 #'
 #' @section Settings:
 #' `options(parallelobserver.window = "auto")` chooses where the monitor
@@ -82,3 +86,14 @@
 #' @importFrom parallel stopCluster
 #' @keywords package
 "_PACKAGE"
+
+# When the package is loaded: register the three readers, the method that
+# logs errors in worker calls (worker_logging.R), and remember the code
+# version (code_version.R).
+.onLoad <- function(libname, pkgname) {
+  register_reader("nimble", read_nimble)
+  register_reader("stan", read_stan)
+  register_reader("jags", read_jags)
+  register_sendData_method()
+  remember_code_version()
+}

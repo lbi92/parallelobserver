@@ -101,7 +101,7 @@ worker_force_jags_bar <- function() {
 # environment holds everything it needs, parent = global environment), so
 # it can be saved to a file and run in a worker without this package.
 # log_dir: the run's log folder; engine: "stan", "jags", ...
-# Returns the setup function (monitored_run() saves it as worker_setup.rds).
+# Returns the setup function (monitored_run() saves it in a temporary file).
 # Inside the setup:
 #   ns            the parallel package's namespace (in the worker)
 #   claim_log()   takes the next free number k in slots/ and opens
@@ -170,7 +170,7 @@ make_engine_worker_setup <- function(log_dir, engine) {
 # Command line arguments that make each new worker run the setup saved in
 # `setup_file` before it starts working. try(): a failing setup must never
 # stop the worker.
-# setup_file: the saved setup (worker_setup.rds); path: its full path,
+# setup_file: the saved setup (an .rds file); path: its full path,
 # quoted for R code. Returns c("-e", "<R code>").
 engine_rscript_args <- function(setup_file) {
   path <- encodeString(normalizePath(setup_file, winslash = "/"), quote = "'")

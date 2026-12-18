@@ -26,23 +26,34 @@
 #
 # What is inside:
 #   .reader_registry, register_reader(), get_reader()   the readers by engine
+#   is_builtin_reader()     is it the package's own reader for an engine?
 #   empty_bars()            a bars table without rows
 #   strip_observer_lines()  removes this package's own lines from a log
 #   read_nimble()           the nimble reader (exported)
 #   nimble_messages()       nimble's [Note] / [Warning] lines
 #   observer_events()       the errors / warnings this package logged
-#   .onLoad()               what happens when the package is loaded
 # (The rstan and JAGS readers are in readers_stan_jags.R.)
 # =============================================================================
 
 # .reader_registry: the readers, one per engine name ("nimble", "stan",
 # "jags", and any added with register_reader())
 .reader_registry <- new.env(parent = emptyenv())
+# Whether `fun` is the reader that comes with the package for `engine`
+# (the monitor's process has those; any other reader, also one that
+# replaces a built-in reader, is saved with the run as reader.rds).
+# engine: engine name; fun: a reader function. Returns TRUE / FALSE.
+is_builtin_reader <- function(engine, fun) {
+  builtin <- switch(engine, nimble = read_nimble, stan = read_stan, jags = read_jags, NULL)
+  !is.null(builtin) && identical(fun, builtin)
+}
 
 #' Add or replace the reader for an engine
 #'
 #' A reader turns the text of one worker log into progress. Use this to
-#' monitor a sampler this package does not know yet.
+#' monitor a sampler this package does not know yet. Register it before the
+#' run starts: the run saves it in its log folder (`reader.rds`), so the
+#' monitor's own R process can use it. Like a notification function, it
+#' runs there, so it must use only base R and its own argument.
 #'
 #' @param engine Name used in `monitored_cluster(engine = ...)`.
 #' @param fun Function(text) returning `list(phase, bars)`: `phase` one of
@@ -50,14 +61,18 @@
 #'   data.frame with one row per progress bar seen (columns `label`,
 #'   `marks`, `total`, `done`). Optional: `note` (short text shown instead of
 #'   the phase) and `messages` (data.frame(type, message), type `"NOTE"` or
-#'   `"WARNING"`). See the top of readers.R.
+#'   `"WARNING"`). See [read_nimble()] for a reader of this package.
 #' @return `fun`, invisibly.
 #' @examples
 #' \dontrun{
 #' # a sampler that prints "iteration 120 of 1000"
 #' read_mine <- function(text) {
 #'   m <- regmatches(text, gregexpr("iteration [0-9]+ of [0-9]+", text))[[1]]
-#'   if (!length(m)) return(list(phase = "preparing", bars = empty_bars()))
+#'   if (!length(m)) {
+#'     return(list(phase = "preparing",
+#'                 bars = data.frame(label = character(0), marks = integer(0),
+#'                                   total = integer(0), done = logical(0))))
+#'   }
 #'   n <- as.integer(strsplit(sub("iteration ", "", m[length(m)]), " of ")[[1]])
 #'   list(phase = if (n[1] < n[2]) "sampling" else "between",
 #'        bars = data.frame(label = "", marks = n[1], total = n[2], done = n[1] >= n[2]))
@@ -244,15 +259,4 @@ observer_events <- function(text) {
   m <- regmatches(ev, regexec("^\\[observer\\] ([0-9-]+ [0-9:]+) (ERROR|WARNING): (.*)$", ev))
   data.frame(time = vapply(m, `[`, "", 2), type = vapply(m, `[`, "", 3),
              message = vapply(m, `[`, "", 4), stringsAsFactors = FALSE)
-}
-
-# When the package is loaded: register the three readers, the method that
-# logs errors in worker calls (worker_setup.R), and remember the code
-# version (code_version.R).
-.onLoad <- function(libname, pkgname) {
-  register_reader("nimble", read_nimble)
-  register_reader("stan", read_stan)
-  register_reader("jags", read_jags)
-  register_sendData_method()
-  remember_code_version()
 }

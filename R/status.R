@@ -20,7 +20,9 @@
 #
 # What is inside:
 #   run_status()          the status of a run (exported)
+#   run_reader()          the run's reader (also one saved in reader.rds)
 #   isFALSE_vec(), isTRUE_vec()   TRUE/FALSE tests for vectors with NAs
+#   state_for_file()      the monitor's memory as saved (without log texts)
 #   worker_memory()       the monitor's memory of one worker
 #   empty_workers()       the per-worker table with no rows
 #   new_state(), new_worker_state()   a fresh monitor memory
@@ -31,7 +33,8 @@
 #' Current status of a monitored run
 #'
 #' Can be called from any R session (also on a server without a window),
-#' e.g. `run_status("monitor_logs/set1")`.
+#' e.g. `run_status("monitor_logs/set1")`. Only use it on log folders you
+#' trust: it runs the reader saved there (`reader.rds`), if there is one.
 #'
 #' @param log_dir The run's log folder.
 #' @param state Monitor memory; default: what the monitor window saved.
@@ -68,11 +71,11 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     f <- file.path(log_dir, "monitor_state.rds")
     state <- if (file.exists(f)) tryCatch(readRDS(f), error = function(e) NULL) else NULL
   }
-  if (is.null(state)) state <- new_state(info)
-  # reader: turns a worker log into bars (readers.R)
+  if (is.null(state)) state <- new_state()
+  # reader: turns a worker log into bars (readers.R; run_reader() below)
   # stall_secs: no progress for this long counts as "may be stuck"
   # B: number of bars each worker will show (NA: unknown)
-  reader <- get_reader(info$engine)
+  reader <- run_reader(log_dir, info$engine)
   stall_secs <- info$stall_minutes * 60
   B <- info$bars_per_worker
   # bars_total: number of bars of the whole run, however they are spread
@@ -140,7 +143,9 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
     ws <- worker_memory(state, k) %||% new_worker_state()
     text <- read_text(worker_log_file(log_dir, k))
     if (is.null(text)) {
-      text <- ws$last_text %||% ""      # could not read now: use last version
+      # could not read now: use the last version (in the monitor's memory;
+      # not kept in monitor_state.rds, see state_for_file())
+      text <- ws$last_text %||% ""
     } else {
       # size: the log's size; a change means the worker is still writing
       size <- nchar(text, type = "bytes")
@@ -192,7 +197,6 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
       ws$last_marks <- cur$marks
       ws$last_mark_time <- now
     }
-    ws$seen_before <- TRUE
 
     # progress and time left
     # marks / total: how far the current bar is, out of how many
@@ -360,7 +364,6 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
   }
   if (nrow(errors)) alerts <- c(alerts, sprintf("%d error(s) in worker logs (see below).", nrow(errors)))
 
-  state$last_update <- now
   structure(list(info = info, now = now, state = run_state, workers = workers,
                  overall = overall, left_secs = left_all, rough = any(workers$rough),
                  all_finished = all_finished, last_log_change = last_change,
@@ -375,6 +378,15 @@ run_status <- function(log_dir, state = NULL, now = Sys.time(), check_processes 
 # neither. x: logical vector, may contain NA.
 isFALSE_vec <- function(x) !is.na(x) & !x
 isTRUE_vec <- function(x) !is.na(x) & x
+
+# The monitor's memory as it is saved in monitor_state.rds: without the
+# last text of each log (kept in memory only, as a fallback for a moment
+# when a log cannot be read), so the file stays small however long the
+# logs get. state: the monitor's memory (new_state()). Returns it.
+state_for_file <- function(state) {
+  state$workers <- lapply(state$workers, function(ws) { ws$last_text <- NULL; ws })
+  state
+}
 
 # The monitor's memory for worker k (NULL if there is none yet)
 # state: the monitor's memory (new_state()); k: worker number
@@ -394,16 +406,27 @@ empty_workers <- function() {
              last_log_change = as.POSIXct(character(0)), stringsAsFactors = FALSE)
 }
 
-# A fresh monitor memory for a run. info: the run's settings.
-#   run_name     the run's name
+# The reader of a run: the one saved with the run (reader.rds: a reader
+# added or replaced with register_reader() in the run's own session, which
+# the monitor's process does not have), else the registered one.
+# log_dir: the log folder; engine: the run's engine. Returns the reader
+# function.
+run_reader <- function(log_dir, engine) {
+  f <- file.path(log_dir, "reader.rds")
+  if (file.exists(f)) {
+    fun <- readRDS(f)
+    if (is.function(fun)) return(fun)
+  }
+  get_reader(engine)   # stops if there is no reader for this engine
+}
+
+# A fresh monitor memory for a run:
 #   workers      one memory per worker (new_worker_state())
 #   worker_name  program name of the workers (dynamic workers, see above)
 #   end_time     when the run ended (NULL while running)
 #   notified     which notifications were already sent (monitor.R)
-#   last_update  time of the last run_status()
-new_state <- function(info) {
-  list(run_name = info$run_name, workers = list(), worker_name = NULL,
-       end_time = NULL, notified = character(0), last_update = NULL)
+new_state <- function() {
+  list(workers = list(), worker_name = NULL, end_time = NULL, notified = character(0))
 }
 
 # A fresh memory for one worker:
@@ -418,45 +441,44 @@ new_state <- function(info) {
 #   log_size,        the log's size, and when it last changed
 #   log_change_time
 #   bar_durations    seconds each finished bar took
-#   seen_before      the worker was looked at before
 #   pid              the worker's process id (from its log)
+#   last_text        the log's text at the last update (in memory only)
 new_worker_state <- function() {
   list(n_bars = 0L, bar_start = as.POSIXct(NA), start_exact = FALSE,
        first_obs_time = as.POSIXct(NA), first_obs_marks = 0L,
        last_marks = 0L, last_mark_time = NULL, log_size = NULL,
-       log_change_time = NULL, bar_durations = numeric(0), seen_before = FALSE,
-       pid = NULL)
+       log_change_time = NULL, bar_durations = numeric(0), pid = NULL)
 }
 
-# The run's chain numbers of one worker, from the line nimbleMCMC_parallel()
-# writes at the start of each worker log ("[observer] this worker runs chain 2"
-# or "... runs chains 1, 3"); NULL when there is none (the user's own code)
-# text: the worker's whole log. m: the matched line part; ids: the numbers.
+# The run's chain numbers of one worker, in the order it ran them, from the
+# line nimbleMCMC_parallel() writes before each chain ("[observer] this
+# worker runs chain 2"); NULL when there is none (the user's own code).
+# text: the worker's whole log. m: the matched numbers.
 worker_chain_ids <- function(text) {
-  m <- regmatches(text, regexpr("this worker runs chains? [0-9][0-9, ]*", text))
+  m <- regmatches(text, gregexpr("this worker runs chain [0-9]+", text))[[1]]
   if (!length(m)) return(NULL)
-  ids <- suppressWarnings(as.integer(strsplit(trimws(sub(".*runs chains? ", "", m)), ",[[:space:]]*")[[1]]))
-  if (anyNA(ids)) NULL else ids
+  as.integer(sub(".* ", "", m))
 }
 
-# A reader's "chain k" (label of a bar, or in the note) counts the chains of
-# one sampler call in one worker from 1 (nimble's runMCMC(): every worker says
-# "chain 1"). With the worker's chain numbers known (chain_ids), "chain k"
-# becomes "chain <k-th of them>"; without, the reader's result is unchanged
+# nimbleMCMC_parallel() runs each chain in its own runMCMC() call, so the
+# reader calls every chain "chain 1". With the worker's chain numbers known
+# (chain_ids, in the order it ran them), the i-th bar is the i-th of them,
+# and the note (about the chain running now) the last one started; without,
+# the reader's result is unchanged.
 # parsed: the reader's result; chain_ids: from worker_chain_ids().
-# fix(x): relabels a character vector; m: the matches; k: the reader's number
+# fix(x, ids): "chain k" at the start of x becomes "chain <ids>"
 relabel_chains <- function(parsed, chain_ids) {
   if (is.null(chain_ids)) return(parsed)
-  fix <- function(x) {
-    m <- regmatches(x, regexec("^chain ([0-9]+)", x))
-    vapply(seq_along(x), function(i) {
-      if (length(m[[i]]) < 2) return(x[i])
-      k <- as.integer(m[[i]][2])
-      if (k < 1 || k > length(chain_ids)) return(x[i])
-      sub("^chain [0-9]+", paste("chain", chain_ids[k]), x[i])
-    }, "")
+  fix <- function(x, ids) {
+    ok <- grepl("^chain [0-9]+", x) & !is.na(ids)
+    x[ok] <- paste0("chain ", ids[ok], sub("^chain [0-9]+", "", x[ok]))
+    x
   }
-  if (is.data.frame(parsed$bars) && nrow(parsed$bars)) parsed$bars$label <- fix(parsed$bars$label)
-  if (is.character(parsed$note) && length(parsed$note) == 1) parsed$note <- fix(parsed$note)
+  if (is.data.frame(parsed$bars) && nrow(parsed$bars)) {
+    parsed$bars$label <- fix(parsed$bars$label, chain_ids[seq_len(nrow(parsed$bars))])
+  }
+  if (is.character(parsed$note) && length(parsed$note) == 1) {
+    parsed$note <- fix(parsed$note, chain_ids[length(chain_ids)])
+  }
   parsed
 }

@@ -209,8 +209,15 @@ package_of <- function(name) {
 # code: the model code; fns: list of the user's functions (NULL entries
 # allowed); env: where to look (the user's environment, up to the global
 # one); skip: names not to send (the names of constants and data);
-# `export`: extra names to send (in case something is missed).
+# `export`: extra names to send (in case something is missed); names that
+# do not exist give a warning (most likely a typo).
 collect_worker_objects <- function(code, fns, env, skip = character(0), export = character(0)) {
+  # unknown: export names that do not exist in env (or its parents)
+  unknown <- export[!vapply(export, exists, logical(1), envir = env)]
+  if (length(unknown)) {
+    warning("parallelobserver: not found, so not sent to the workers (export = ...): ",
+            paste(unknown, collapse = ", "), call. = FALSE)
+  }
   # the four results, filled below
   values <- list(); nfs <- list(); packages <- character(0); unreadable <- character(0)
   # todo: names still to look up; done: names already looked up

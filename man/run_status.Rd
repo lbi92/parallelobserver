@@ -36,7 +36,8 @@ progress, time left, stalled, ...), \code{overall} (0 to 1), \code{left_secs}
 }
 \description{
 Can be called from any R session (also on a server without a window),
-e.g. \code{run_status("monitor_logs/set1")}.
+e.g. \code{run_status("monitor_logs/set1")}. Only use it on log folders you
+trust: it runs the reader saved there (\code{reader.rds}), if there is one.
 }
 \examples{
 \dontrun{

@@ -10,34 +10,36 @@
 # (The full function against nimbleMCMC(): dev/test_nimble_parallel.R.)
 #
 # What is inside (each "##" block is one group of checks):
-#   split_chains(), chain_seeds(), choose_ncores()
+#   chain_inits(), chain_seeds(), choose_ncores()
 #   combine_chain_results(), assemble_nimble_result()
 #   code_names(), collect_worker_objects(), find_user_object(),
-#   explain_worker_error()
+#   explain_worker_error(), export names that do not exist, stop_workers()
 #   capturing nimbleFunctions and defining them again (needs nimble;
 #   skipped when nimble is not installed)
 #
 # Run with dev/run_unit_tests.R (or source() after loading the package).
 # Stops with an error at the first check that fails.
 # =============================================================================
-if (!exists("split_chains")) library(parallelobserver)
+if (!exists("chain_inits")) library(parallelobserver)
 
-## chains per worker, seeds, number of workers
-stopifnot(identical(split_chains(4, 2), list(c(1L, 3L), c(2L, 4L))),
-          identical(split_chains(5, 2), list(c(1L, 3L, 5L), c(2L, 4L))),
-          identical(split_chains(2, 2), list(1L, 2L)),
-          identical(split_chains(1, 1), list(1L)))
+## initial values and seed of each chain, number of workers
+stopifnot(identical(chain_inits(list(list(a = 1), list(a = 2)), 2), list(a = 2)),
+          identical(chain_inits(list(a = 1), 2), list(a = 1)),
+          is.function(chain_inits(function() list(a = 1), 2)),
+          is.null(chain_inits(NULL, 1)))
 stopifnot(identical(chain_seeds(TRUE, 3), c(1, 2, 3)), identical(chain_seeds(c(7, 9), 2), c(7, 9)),
           is.null(chain_seeds(FALSE, 3)))
 stopifnot(choose_ncores(2, 4) == 2L, choose_ncores(8, 3) == 3L, choose_ncores(NULL, 1) == 1L,
           choose_ncores(NULL, 100) >= 1L)
 
-## results of the workers back in chain order, in runMCMC()'s form
+## the chains' results back in chain order, in runMCMC()'s form
 # mk(): a small samples matrix (2 x 2, columns a and b) filled with v
-# out: what two workers send back; ch: those put together in chain order;
+# out: what the workers send back, one result per chain (in any order: the
+# chains are handed out by speed); ch: those put together in chain order;
 # r / one: the result in runMCMC()'s form
 mk <- function(v) matrix(v, 2, 2, dimnames = list(NULL, c("a", "b")))
-out <- list(list(chains = c(1L, 3L), samples = list(mk(1), mk(3)), samples2 = NULL, derived = NULL),
+out <- list(list(chains = 3L, samples = list(mk(3)), samples2 = NULL, derived = NULL),
+            list(chains = 1L, samples = list(mk(1)), samples2 = NULL, derived = NULL),
             list(chains = 2L, samples = list(mk(2)), samples2 = NULL, derived = NULL))
 ch <- combine_chain_results(out, 3)
 stopifnot(identical(names(ch$samples), c("chain1", "chain2", "chain3")),
@@ -80,6 +82,27 @@ stopifnot(identical(names(f$values), "big"))
 stopifnot(is.null(find_user_object("dnorm", e)), identical(find_user_object("sw", e), e))
 stopifnot(grepl("Hint", explain_worker_error("density function for dHN is not available")),
           !grepl("Hint", explain_worker_error("something else")))
+
+## a name in export that does not exist gives a warning (w: the warnings)
+w <- character(0)
+withCallingHandlers(collect_worker_objects(quote(y ~ dnorm(0, 1)), list(), env = new.env(),
+                                           export = c("no_such_object_xyz", "dnorm")),
+                    warning = function(x) { w <<- c(w, conditionMessage(x)); invokeRestart("muffleWarning") })
+stopifnot(length(w) == 1, grepl("no_such_object_xyz", w), !grepl("dnorm", w))
+
+## stopping the workers: only processes with the recorded program name
+# tab: a fake process table (pid 11 is still the worker, pid 12 has been
+# reused by another program); killed: the pids the fake kill() was given
+tab <- data.frame(pid = c(11L, 12L), name = c("Rscript.exe", "chrome.exe"), stringsAsFactors = FALSE)
+killed <- integer(0)
+fake_kill <- function(p) killed <<- c(killed, p)
+stopifnot(identical(stop_workers(c(11L, 12L, 13L), "Rscript.exe", tab, fake_kill), 11L),
+          identical(killed, 11L))
+# no recorded name: nothing is stopped
+killed <- integer(0)
+stopifnot(!length(stop_workers(c(11L, 12L), "", tab, fake_kill)),
+          !length(stop_workers(c(11L, 12L), NA_character_, tab, fake_kill)),
+          !length(stop_workers(c(11L, 12L), NULL, tab, fake_kill)), !length(killed))
 
 ## nimbleFunctions: captured from their parts and defined again
 if (requireNamespace("nimble", quietly = TRUE)) {

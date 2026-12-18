@@ -1,12 +1,11 @@
 # R/ - the package code
 
-All the code of the package. Each file covers one topic. Every file starts
-with a header (date, author, what is inside), every function has a comment
-above it that explains what it does, its arguments and what it returns,
-and the exported functions also have roxygen documentation (`#'` lines)
-with examples. roxygen2 turns these `#'` lines into the help pages in
-`man/` and into `NAMESPACE` (`roxygen2::roxygenise()`, see the main
-README).
+All the code of the package, one topic per file. Every file starts with a
+header (date, author, what is inside), and every function has a comment
+above it saying what it does, its arguments and what it returns. The
+exported functions also have roxygen documentation (`#'` lines) with
+examples, which roxygen2 turns into the help pages in `man/` and into
+`NAMESPACE` (see `man/README.md`).
 
 ## The scripts
 
@@ -21,6 +20,7 @@ README).
 | `readers.R` | The reader system (`register_reader()`, `get_reader()`): a reader turns the text of one worker log into progress bars. Also the nimble reader `read_nimble()`, nimble's notes / warnings, and the `[observer]` lines this package writes. |
 | `readers_stan_jags.R` | The readers for rstan (`read_stan()`) and for rjags / jagsUI / R2jags (`read_jags()`). |
 | `monitor.R` | The monitor: where it opens (RStudio Terminal tab, own window, background), drawing the screen, the update loop, `attach_monitor()` and the notification `notify_popup()`. |
+| `notify_push.R` | The notification `notify_push()`: push messages to a phone through ntfy, sent with the `curl` program. |
 
 ### Behind the scenes
 
@@ -34,7 +34,7 @@ README).
 | `run_info.R` | The files of a run's log folder: writing and reading the run's settings (`run_info.dcf`), the end markers (`done`, `error`, `interrupted`) and reading logs. |
 | `process.R` | Checks whether processes are still running (`tasklist` on Windows, `ps` on Mac / Linux). Only reads; never stops anything. |
 | `code_version.R` | Notices when an R session runs an older version of the package code than the files on disk, and warns. |
-| `parallelobserver-package.R` | No code: the text of the package's overview help page (`?parallelobserver`), and the package-wide import of `parallel::stopCluster()`. |
+| `parallelobserver-package.R` | The text of the package's overview help page (`?parallelobserver`), the package-wide import of `parallel::stopCluster()`, and `.onLoad()` (what happens when the package is loaded). |
 | `requirements.R` | The clear message when a needed sampler package is missing (`need_package()`): what is missing and the command to install it, plus advice for software R cannot install (JAGS, a C++ compiler). Used by `nimbleMCMC_parallel()` and `monitored_run()`. |
 
 ## How the pieces fit together
@@ -46,7 +46,8 @@ monitored_cluster() / monitored_run()  print to worker_<k>.log
   (monitored_cluster.R,                  (worker_logging.R,
    monitored_run.R, nimble_parallel.R)    worker_setup.R)
         |                                        |
-        | writes run_info.dcf, end markers       | logs
+        | writes run_info.dcf, notify.rds /      | logs
+        | reader.rds, end markers                |
         v  (run_info.R)                          v
                     the run's log folder
                             |
@@ -59,10 +60,21 @@ monitored_cluster() / monitored_run()  print to worker_<k>.log
               -> screen, status.txt, notifications
 ```
 
+## Some details
+
+- **Workers started by a sampler package** (`monitored_run()`): while the
+  wrapped call runs, parallel's default `rscript_args` is set so that every
+  new worker first runs a small setup (`worker_setup.R`); it is put back
+  afterwards. The setup takes the next free worker number (a file in
+  `slots/`), opens its log and logs errors as in `worker_logging.R`.
+- **Drawing on Windows:** the screen is drawn with one `cmd` call per
+  update, because R's own console output was very slow while the run kept
+  the computer busy.
+- **The own window on Windows** is started through Windows' process
+  service (WMI, via PowerShell), so that it survives the R session. In
+  RStudio the Terminal tab is used instead and no PowerShell is involved.
+
 ## Exported functions
 
-`monitored_cluster()`, `run_with_monitor()`, `monitored_run()`,
-`nimbleMCMC_parallel()`, `attach_monitor()`, `run_status()`,
-`format_status()`, `register_reader()`, `get_reader()`, `read_nimble()`,
-`read_stan()`, `read_jags()`, `notify_popup()` (see `NAMESPACE`). All
-other functions are internal.
+The functions users call are listed in `NAMESPACE` (made by roxygen2 from
+`@export`); all other functions are internal.

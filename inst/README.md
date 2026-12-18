@@ -17,11 +17,12 @@ Rscript monitor_main.R <log_dir> [--rstudio | --background]
 - `--background`: no window (e.g. on a server without a screen); it draws
   nothing and only writes `status.txt` in the log folder.
 
-It only reads the run's files, so closing it never affects the run. When
-the run was started with the package loaded from its source folder
-(`pkgload::load_all()`), it uses the R files of that folder, so the monitor
-always runs the same code as the run; otherwise it uses the installed
-package. The work itself is done by `monitor_loop()` in `R/monitor.R`.
+It only reads the run's files, so closing it never affects the run.
+
+It runs the same package code as the run: the R files of the source
+folder when the run's session loaded the package with
+`pkgload::load_all()`, otherwise the installed package. The work itself is
+done by `monitor_loop()` in `R/monitor.R`.
 
 You normally never start it by hand; use `attach_monitor(log_dir)` to
 reopen a monitor.

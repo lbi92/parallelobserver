@@ -40,7 +40,7 @@ code_fingerprint <- function(code_dir) {
   paste(unname(tools::md5sum(files)), collapse = "")
 }
 
-# Called once when the package is loaded (.onLoad in readers.R): stores the
+# Called once when the package is loaded (.onLoad in parallelobserver-package.R): stores the
 # source folder and its fingerprint in .code_state. Returns the fingerprint
 # (invisibly).
 remember_code_version <- function() {

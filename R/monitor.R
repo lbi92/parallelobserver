@@ -16,6 +16,7 @@
 #     monitor_script_path()   where inst/scripts/monitor_main.R is
 #     base64_encode(), powershell_encoded()  a PowerShell command without
 #                             quoting problems (Windows window)
+#     ps_quote()              text made safe inside PowerShell's '...'
 #     window_mode()           where to show it (option parallelobserver.window)
 #     rstudio_terminal_available()  can this session open an RStudio tab?
 #     command_word(), monitor_command()  the command line that starts it
@@ -25,7 +26,8 @@
 #                             monitor_unix.R)
 #     attach_monitor()        reopen the monitor of a run (exported)
 #   Drawing
-#     ansi_clear, clear_screen(), draw_screen(), set_window_title()
+#     ansi_clear, clear_screen(), draw_screen(), write_utf16(),
+#     set_window_title()
 #   The loop
 #     write_quietly()         write a file, ignore failures
 #     current_events()        what to notify about
@@ -79,6 +81,14 @@ powershell_encoded <- function(script) {
   c("-NoProfile", "-NonInteractive", "-EncodedCommand", enc)
 }
 
+# Text made safe inside a PowerShell '...' string: every single-quote
+# character is doubled. PowerShell also treats the typographic quotes
+# U+2018 to U+201B as single quotes, and R's own messages use them (e.g.
+# there is no package called <U+2018>x<U+2019>), so those are doubled too;
+# otherwise such a quote would end the string and the rest would run as
+# PowerShell code. x: character vector. Returns it changed.
+ps_quote <- function(x) gsub("(['\u2018\u2019\u201a\u201b])", "\\1\\1", x)
+
 # Where the monitor is shown: options(parallelobserver.window = ...)
 #   "auto" (default): a tab in RStudio's Terminal pane when this R session
 #                     runs in RStudio, otherwise its own window
@@ -116,7 +126,10 @@ command_word <- function(path) {
   if (.Platform$OS.type == "windows") {
     # p: the short path with forward slashes
     p <- gsub("\\", "/", shortPathName(normalizePath(path, winslash = "\\")), fixed = TRUE)
-    if (grepl("[[:space:]]", p)) p <- paste0('"', p, '"')  # short names switched off
+    # a path with spaces (short names switched off) or with characters a
+    # shell treats specially (a short name keeps them, e.g. R&D or fit(2)):
+    # the path in quotes, so launch_monitor_rstudio() does not send it
+    if (grepl("[^A-Za-z0-9_./:~+-]", p)) p <- paste0('"', p, '"')
     p
   } else {
     shQuote(normalizePath(path))
@@ -139,9 +152,18 @@ monitor_command <- function(log_dir, rstudio = FALSE) {
 
 # Start the monitor in a new tab of RStudio's Terminal pane. Returns the
 # terminal's id. No PowerShell involved; the same on Windows, Mac and Linux.
-launch_monitor_rstudio <- function(log_dir) {
-  rstudioapi::terminalExecute(monitor_command(log_dir, rstudio = TRUE),
-                              workingDir = log_dir, show = TRUE)
+# A command with a path in quotes (Windows: a space, a non-English letter
+# or a character such as & ( ) ' % in a path, see command_word()) is not
+# sent: the terminal's
+# shell may be cmd, PowerShell or Git Bash, and no one way of quoting works
+# in all three. The error makes open_monitor() use its own window instead.
+# cmd: the command (only given in tests). Returns the terminal's id.
+launch_monitor_rstudio <- function(log_dir, cmd = monitor_command(log_dir, rstudio = TRUE)) {
+  if (grepl('"', cmd, fixed = TRUE)) {
+    stop("a path for the monitor contains a space, a non-English letter or a character ",
+         "such as & ( ) ' %", call. = FALSE)
+  }
+  rstudioapi::terminalExecute(cmd, workingDir = log_dir, show = TRUE)
 }
 
 # Open the monitor where window_mode() says. The arguments after log_dir
@@ -210,11 +232,11 @@ launch_monitor <- function(log_dir) {
   script <- monitor_script_path(info$code_dir %||% "")
   if (.Platform$OS.type == "windows") {
     # rscript: Rscript.exe of this R version; cmdline: the window's command
-    # line; q(): doubles single quotes for PowerShell's '...' strings
+    # line; q(): makes text safe in PowerShell's '...' strings (ps_quote())
     rscript <- normalizePath(file.path(R.home("bin"), "Rscript.exe"), winslash = "\\")
     cmdline <- sprintf('"%s" "%s" "%s"', rscript, normalizePath(script, winslash = "\\"),
                        normalizePath(log_dir, winslash = "\\"))
-    q <- function(x) gsub("'", "''", x, fixed = TRUE)
+    q <- ps_quote
     # options(parallelobserver.window = "minimized"): start the window
     # minimized (it still shows up in the task bar)
     minimized <- identical(getOption("parallelobserver.window"), "minimized")
@@ -236,7 +258,11 @@ launch_monitor <- function(log_dir) {
     out <- trimws(out)
     out <- out[grepl("^[0-9]+$", out)]   # only the two numbers we asked for
     if (length(out) >= 2 && out[1] == "0") return(as.integer(out[2]))
-    # fallback: works, but this window closes when the R session ends
+    # fallback: works, but this window closes when the R session ends. Not
+    # for paths with % in them: cmd would replace %NAME% even inside quotes
+    if (grepl("%", cmdline, fixed = TRUE)) {
+      stop("could not start the monitor window (", paste(out, collapse = " "), ")", call. = FALSE)
+    }
     warning("parallelobserver: could not start the monitor window the usual way (",
             paste(out, collapse = " "), "). Using a window that closes when ",
             "this R session ends.", call. = FALSE)
@@ -249,7 +275,11 @@ launch_monitor <- function(log_dir) {
 
 #' Reopen the monitor for a run
 #'
-#' E.g. after closing its window by accident.
+#' E.g. after closing its window by accident. If the run's monitor is still
+#' open, this starts a second one; then each notification comes twice, so
+#' close the old one first. Only use it on log folders you trust: the
+#' monitor runs the functions saved there (`notify.rds`, `reader.rds`) and
+#' the package code that `run_info.dcf` names.
 #' @param log_dir The run's log folder.
 #' @param new_window `TRUE`: open the monitor again (in RStudio: a new tab in
 #'   the Terminal pane; otherwise a new window; see
@@ -266,7 +296,7 @@ attach_monitor <- function(log_dir, new_window = TRUE) {
   if (new_window) {
     invisible(open_monitor(log_dir)$pid)
   } else {
-    monitor_loop(log_dir)
+    monitor_loop(log_dir, wait = FALSE)
   }
 }
 
@@ -285,7 +315,7 @@ clear_screen <- function(rstudio = FALSE) {
     # works in both Windows Terminal and the old console
     system("cmd /c cls")
   } else {
-    cat("\033[H\033[2J\033[3J")
+    cat(ansi_clear)
   }
 }
 
@@ -309,15 +339,12 @@ draw_screen <- function(lines, rstudio = FALSE) {
   if (.Platform$OS.type == "windows") {
     # ok: the fast way worked (else the slow way below is used)
     ok <- tryCatch({
-      # f: the screen file; text: the screen as one string; con: the file
-      # connection; path: its short path for cmd
+      # f: the screen file; text: the screen as one string; path: the
+      # file's short path for cmd
       f <- file.path(tempdir(), "parallelobserver_screen.txt")
       text <- paste0(if (rstudio) ansi_clear,
                      paste(enc2utf8(lines), collapse = "\r\n"), "\r\n")
-      con <- file(f, open = "wb")
-      writeBin(as.raw(c(0xFF, 0xFE)), con)
-      writeBin(iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]], con)
-      close(con)
+      write_utf16(f, text)
       path <- shortPathName(normalizePath(f, winslash = "\\"))
       identical(system(paste0('cmd /c "', if (!rstudio) "cls & ", 'type "', path, '""')), 0L)
     }, error = function(e) FALSE, warning = function(w) FALSE)
@@ -333,11 +360,24 @@ draw_screen <- function(lines, rstudio = FALSE) {
   invisible(TRUE)
 }
 
+# Write text to file f as UTF-16 with a byte order mark (what cmd's
+# `type` shows correctly). The file is closed also when writing fails.
+# text: one string (UTF-8).
+write_utf16 <- function(f, text) {
+  # con: the file connection
+  con <- file(f, open = "wb")
+  on.exit(close(con))
+  writeBin(as.raw(c(0xFF, 0xFE)), con)
+  writeBin(iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]], con)
+  invisible(TRUE)
+}
+
 # The title of the monitor's window or tab. title: text (on Windows the
-# characters cmd treats specially are replaced by spaces).
+# characters cmd treats specially are replaced by spaces; % too, as cmd
+# would replace %NAME% by the variable NAME).
 set_window_title <- function(title) {
   if (.Platform$OS.type == "windows") {
-    title <- gsub("[&|<>^\"]", " ", title)
+    title <- gsub("[&|<>^\"%]", " ", title)
     system(paste("cmd /c title", title))
   } else {
     cat("\033]0;", title, "\007", sep = "")
@@ -396,10 +436,15 @@ current_events <- function(st) {
 # nothing is drawn, status.txt and notifications as usual).
 # Each cycle: read the status (run_status()), send new notifications, draw
 # the screen, write status.txt and monitor_state.rds, wait `refresh`
-# seconds. It ends when the run has ended (or after max_cycles cycles, for
-# tests). log_dir: the run's log folder. Returns the last status
-# (invisibly).
-monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background = FALSE) {
+# seconds. It ends when the run has ended, after max_cycles cycles (for
+# tests), when the log folder is gone, or when the run could not be read
+# max_failures times in a row (so a monitor in the background never keeps
+# running for nothing). log_dir: the run's log folder; wait: at the end,
+# wait for Enter before returning (in the monitor's own window, so the
+# last screen stays; FALSE when it runs in the user's own R session).
+# Returns the last status (invisibly; NULL when the run could not be read).
+monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background = FALSE,
+                         max_failures = 20, wait = TRUE) {
   # info: the run's settings
   info <- read_run_info(log_dir)
   if (!background) set_window_title(paste("parallel observer:", info$run_name))
@@ -420,13 +465,23 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
   # session runs older package code (code_version.R)
   ascii <- use_ascii()
   version_note <- code_version_note(info)
+  # notify_note: a line on the screen and in status.txt when the user's
+  # notify function failed (the last failure)
+  notify_note <- character(0)
   # development aid: run_info field "debug: TRUE" writes cycle timings
   # (debug_file; tick(label) writes one time stamp there)
   debug_file <- if (identical(info$debug, "TRUE")) file.path(log_dir, "monitor_timing.log") else NULL
   tick <- function(label) if (!is.null(debug_file))
     cat(format(Sys.time(), "%H:%M:%OS2"), cycle, label, "\n", file = debug_file, append = TRUE)
-  # cycle: number of the update; cycle_start: when it began
+  # cycle: number of the update; cycle_start: when it began; failures:
+  # cycles in a row in which the run could not be read; finished: the run
+  # has ended
   cycle <- 0
+  failures <- 0
+  finished <- FALSE
+  # monitor_running / monitor_ended: tell a script that ends with the run
+  # to wait for this monitor's last notification (wait_for_monitor())
+  write_quietly(function(f) writeLines(format(Sys.time()), f), file.path(log_dir, "monitor_running"))
   repeat {
     cycle <- cycle + 1
     cycle_start <- Sys.time()
@@ -435,12 +490,24 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
     st <- tryCatch(run_status(log_dir, state = state), error = function(e) e)
     tick("status read")
     if (inherits(st, "error")) {
-      clear_screen(rstudio)
-      cat("parallel observer: could not read the run (", conditionMessage(st), ")\n",
-          "Trying again in ", info$refresh, " s. The run itself is not affected.\n", sep = "")
+      failures <- failures + 1
+      # give_up: the log folder is gone, or reading failed too often
+      give_up <- !dir.exists(log_dir) || failures >= max_failures
+      if (!background) {
+        clear_screen(rstudio)
+        cat("parallel observer: could not read the run (", conditionMessage(st), ")\n",
+            if (give_up) "The monitor stops here." else
+              paste0("Trying again in ", info$refresh, " s."),
+            " The run itself is not affected.\n", sep = "")
+      }
+      if (give_up || cycle >= max_cycles) {
+        st <- NULL
+        break
+      }
       Sys.sleep(info$refresh)
       next
     }
+    failures <- 0
     state <- st$memory
 
     # notifications (opt-in): every event not yet sent (key not in
@@ -451,23 +518,25 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
         if (e$type %in% notify_on) {
           tryCatch(notify(list(type = e$type, message = e$message, run_name = info$run_name,
                                time = Sys.time(), log_dir = log_dir)),
-                   error = function(err) NULL)
+                   error = function(err) notify_note <<- paste0("The notify function failed (",
+                                                                e$type, "): ", conditionMessage(err)))
         }
         state$notified <- c(state$notified, key)
       }
     }
 
     # txt: the screen's text
-    txt <- c(format_status(st, ascii = ascii), version_note)
+    txt <- c(format_status(st, ascii = ascii), version_note, notify_note)
     # status.txt: the same, but with all messages, not cut (txt_all)
-    txt_all <- c(format_status(st, ascii = ascii, max_messages = Inf, width = Inf), version_note)
+    txt_all <- c(format_status(st, ascii = ascii, max_messages = Inf, width = Inf), version_note,
+                 notify_note)
     # finished: the run has ended (done, error, stopped, interrupted)
     finished <- st$state != "running"
     # RStudio's Terminal pane takes no input from the monitor, so no "Press
     # Enter" there: the tab keeps the last screen until the user closes it
     footer <- if (finished) {
       if (rstudio) "The run has ended. You can close this tab." else
-        "The run has ended. Press Enter to close the monitor."
+        if (wait) "The run has ended. Press Enter to close the monitor." else "The run has ended."
     } else
       sprintf("updated %s, next in %s s. Closing the monitor does not affect the run.",
               format(Sys.time(), "%H:%M:%S"), format(info$refresh))
@@ -475,8 +544,11 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
     tick("drawn")
     write_quietly(function(f) writeLines(c(txt_all, "", paste("updated", format(Sys.time()))), f, useBytes = TRUE),
                   file.path(log_dir, "status.txt"))
-    write_quietly(function(f) saveRDS(state, f), state_file)
+    write_quietly(function(f) saveRDS(state_for_file(state), f), state_file)
     tick("files written")
+    if (finished) {
+      write_quietly(function(f) writeLines(format(Sys.time()), f), file.path(log_dir, "monitor_ended"))
+    }
     if (finished || cycle >= max_cycles) break
     # keep the rhythm: an update every `refresh` seconds, counted from the
     # start of this one (reading and drawing can take a few seconds when the
@@ -485,7 +557,7 @@ monitor_loop <- function(log_dir, max_cycles = Inf, rstudio = FALSE, background 
     used <- as.numeric(difftime(Sys.time(), cycle_start, units = "secs"))
     Sys.sleep(max(info$refresh - used, info$refresh / 2))
   }
-  if (finished && !rstudio && !background && interactive_console()) {
+  if (wait && finished && !rstudio && !background && interactive_console()) {
     tick("waiting for Enter")
     try(readLines(file("stdin"), n = 1L), silent = TRUE)
     tick("Enter pressed")
@@ -547,9 +619,9 @@ notify_popup <- function() {
       return(invisible(FALSE))
     }
     # Windows: a message box from PowerShell. clean(): makes text safe inside
-    # PowerShell's '...' (no line breaks or double quotes, ' doubled);
-    # cmd: the PowerShell code
-    clean <- function(x) gsub("'", "''", gsub("[\"\r\n]", " ", x))
+    # PowerShell's '...' (no line breaks or double quotes, single quotes
+    # doubled by ps_quote()); cmd: the PowerShell code
+    clean <- function(x) ps_quote(gsub("[\"\r\n]", " ", x))
     cmd <- sprintf(paste0("Add-Type -AssemblyName PresentationFramework; ",
                           "[System.Windows.MessageBox]::Show('%s', 'parallel observer: %s') | Out-Null"),
                    clean(event$message), clean(event$run_name))
@@ -558,7 +630,12 @@ notify_popup <- function() {
     invisible(TRUE)
   }
   # self-contained: can be saved and used in the monitor's process even
-  # when this package is not installed there
-  environment(f) <- globalenv()
+  # when this package is not installed there (its environment holds only
+  # a copy of ps_quote(), q, whose parent is the global environment; done
+  # here, not with portable_fun(), so this file works on its own, see
+  # dev/popup_test.R)
+  q <- ps_quote
+  environment(q) <- globalenv()
+  environment(f) <- list2env(list(ps_quote = q), parent = globalenv())
   f
 }
